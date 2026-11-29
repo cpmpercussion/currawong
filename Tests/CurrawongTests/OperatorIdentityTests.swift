@@ -22,6 +22,54 @@ final class OperatorIdentityTests: XCTestCase {
         }
     }
 
+    /// mrefd's pattern, checked against what M17-CBR actually did with each
+    /// callsign on 2026-11-29 (BU-28), plus the shapes the pattern allows.
+    func testTheM17PatternMatchesWhatTheReflectorAccepted() {
+        for accepted in [
+            "Q0TEST", "N0CALL", "N0CALL-R", "VK1CPM-T", "VK1XYZ", "AP1TEST", "X0TEST",
+            "W1AW", "2E0ABC", "VK2/G4ABC", "VK1XYZ/P", "VK1XYZ M", "VK1XYZ.1",
+        ] {
+            XCTAssertTrue(OperatorIdentity.reflectorAccepts(accepted), accepted)
+        }
+        for refused in [
+            "QWW", "APPTEST", "NOCALL", "TEST1", "APPTEST1", "APP1TEST",
+            "VK100WIA", "vk1xyz", "", "VK1", "VK1ABCDE",
+        ] {
+            XCTAssertFalse(OperatorIdentity.reflectorAccepts(refused), refused)
+        }
+    }
+
+    /// The hint judges the normalised form, so lowercase is not a complaint,
+    /// and stays quiet on an empty field.
+    func testTheHintIgnoresCaseAndEmptiness() {
+        XCTAssertTrue(OperatorIdentity(callsign: " vk1xyz ").callsignLooksValid)
+        XCTAssertTrue(OperatorIdentity(callsign: "").callsignLooksValid)
+        XCTAssertFalse(OperatorIdentity(callsign: "qww").callsignLooksValid)
+    }
+
+    /// A letter O or I where the digit belongs is the likeliest typo of a
+    /// callsign read off a page, Q0TEST in the review notes among them.
+    func testALetterWhereADigitBelongsGetsASuggestion() {
+        XCTAssertEqual(OperatorIdentity.suggestion(for: "QOTEST"), "Q0TEST")
+        XCTAssertEqual(OperatorIdentity.suggestion(for: "VKIXYZ"), "VK1XYZ")
+        XCTAssertEqual(OperatorIdentity.suggestion(for: "NOCALL"), "N0CALL")
+    }
+
+    func testNoSuggestionWhenNoneOrSeveralWouldDo() {
+        XCTAssertNil(OperatorIdentity.suggestion(for: "Q0TEST"), "already accepted")
+        XCTAssertNil(OperatorIdentity.suggestion(for: "QWW"), "no O or I to swap")
+        XCTAssertNil(OperatorIdentity.suggestion(for: "APPTEST"), "no O or I to swap")
+        XCTAssertNil(OperatorIdentity.suggestion(for: "KOOA"), "K0OA and KO0A both pass")
+    }
+
+    func testTheConnectComplaintOffersTheSuggestion() {
+        let message = OperatorIdentity.ValidationError.notAnM17Callsign("QOTEST").description
+        XCTAssertTrue(message.contains("Did you mean Q0TEST"))
+        XCTAssertFalse(
+            OperatorIdentity.ValidationError.notAnM17Callsign("QWW").description
+                .contains("Did you mean"))
+    }
+
     func testTheComplaintHasWordsForTheOperator() {
         XCTAssertFalse(OperatorIdentity.ValidationError.missingCallsign.description.isEmpty)
     }

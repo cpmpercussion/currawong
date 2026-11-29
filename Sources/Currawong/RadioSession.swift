@@ -934,6 +934,19 @@ final class RadioSession: ObservableObject {
         }
         settings = validated
 
+        // An M17 reflector ignores a callsign it does not like rather than
+        // refusing it, so the operator would wait five seconds for a timeout
+        // that blames the network. Say what is wrong instead of dialling.
+        if validated.mode == .m17
+            && !OperatorIdentity.reflectorAccepts(validatedIdentity.callsign)
+        {
+            present(
+                title: "Check your callsign",
+                message: OperatorIdentity.ValidationError
+                    .notAnM17Callsign(validatedIdentity.callsign).description)
+            return
+        }
+
         // Checked here, not in `NodeSettings.validated()`, which holds no
         // credentials. Only emptiness is refused; the node judges the shape.
         let trimmedToken = webTransceiverToken.trimmingCharacters(in: .whitespacesAndNewlines)

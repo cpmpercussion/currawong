@@ -87,6 +87,9 @@ final class ConnectFailureTests: XCTestCase {
 
         XCTAssertTrue(failure.advice.contains("host or port"))
         XCTAssertTrue(failure.advice.contains("online"))
+        XCTAssertTrue(
+            failure.advice.contains("callsign"),
+            "a reflector ignores a callsign it rejects, so a timeout can mean that (BU-28)")
     }
 
     // MARK: EchoLink

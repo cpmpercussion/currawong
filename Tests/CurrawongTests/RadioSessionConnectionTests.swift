@@ -277,6 +277,46 @@ final class RadioSessionConnectionTests: XCTestCase {
         XCTAssertEqual(harness.identitiesSeen.map(\.callsign), ["VK1ABC"])
     }
 
+    /// An M17 reflector ignores a malformed callsign without replying, so the
+    /// app must refuse it before dialling rather than wait for a timeout that
+    /// blames the network (BU-28).
+    func testAnM17ChannelRefusesACallsignTheReflectorWouldIgnore() async {
+        let harness = SessionHarness(settings: nil)
+        harness.session.settings = NodeSettings(
+            mode: .m17, host: "ref.example.org", port: 17000, module: "A")
+        harness.session.identity = OperatorIdentity(callsign: "qww")
+
+        await harness.session.connect()
+
+        XCTAssertEqual(harness.session.connection, .disconnected)
+        XCTAssertEqual(harness.session.alert?.title, "Check your callsign")
+        XCTAssertTrue(harness.session.alert?.message.contains("QWW") ?? false)
+        XCTAssertEqual(harness.linksMade, 0, "nothing should have been dialled")
+    }
+
+    func testAnM17ChannelDialsAWellFormedCallsign() async {
+        let harness = SessionHarness(settings: nil)
+        harness.session.settings = NodeSettings(
+            mode: .m17, host: "ref.example.org", port: 17000, module: "A")
+        harness.session.identity = OperatorIdentity(callsign: "Q0TEST")
+
+        await harness.session.connect()
+
+        XCTAssertEqual(harness.identitiesSeen.map(\.callsign), ["Q0TEST"])
+    }
+
+    /// Only M17 is held to the pattern: a three-digit special-event call is
+    /// legitimate on AllStarLink.
+    func testOtherModesDoNotApplyTheM17Pattern() async {
+        let harness = SessionHarness(settings: nil)
+        harness.session.settings = SessionHarness.goodSettings
+        harness.session.identity = OperatorIdentity(callsign: "VK100WIA")
+
+        await harness.session.connect()
+
+        XCTAssertEqual(harness.identitiesSeen.map(\.callsign), ["VK100WIA"])
+    }
+
     /// Persisted on connect, so it is there on the next launch.
     func testConnectingStoresTheCallsign() async {
         let harness = SessionHarness(settings: nil)
