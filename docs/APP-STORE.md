@@ -178,12 +178,12 @@ Three scenes in each folder, light and dark: channels, receiving, transmitting. 
 
 M17 reflectors need no credentials, so a reviewer can test the whole app without an account.
 
-### Notes (1240 / 4000)
+### Notes (1411 / 4000)
 
 ```text
 Currawong is an amateur radio client. It connects to AllStarLink, EchoLink and M17 networks run by the amateur radio community. AllStarLink and EchoLink need credentials issued to licensed operators. M17 does not, so it is the easiest mode to review.
 
-To test: the first launch asks for a callsign. Enter APPTEST. Tap Add channel, choose M17, and pick reflector M17-CBR, module A. This reflector is run by the developer and is not linked to any radio transmitter. Connect, and hold the push-to-talk button to transmit. The first time you transmit, a notice explains that the app does not check licences. You can choose "Listen only" at that notice and still test everything except transmitting.
+To test: the first launch asks for a callsign. Enter Q0TEST exactly: the letter Q, the digit zero, then TEST. M17 reflectors ignore anything not shaped like a real callsign, and Q0TEST is shaped like one without belonging to anyone. Tap Add channel, choose M17, and pick reflector M17-CBR, module A. This reflector is run by the developer and is not linked to any radio transmitter. Connect, and hold the push-to-talk button to transmit. The first time you transmit, a notice explains that the app does not check licences. You can choose "Listen only" at that notice and still test everything except transmitting.
 
 Holding the on-screen button is the only way to transmit. Transmission stops when the button is released, when the app leaves the foreground, and after a time limit of at most three minutes.
 
@@ -192,7 +192,7 @@ Background mode: "audio" keeps received audio playing with the screen locked, as
 The app collects no data. It has no analytics and no server of its own. Audio goes only to the node or reflector the user chose.
 ```
 
-Check the M17-CBR dashboard around the time you submit, so module A is quiet. Changed since 0.2.1: the callsign is asked at first launch and is APPTEST, and only the audio background mode is declared.
+Check the M17-CBR dashboard around the time you submit, so module A is quiet. Changed since 0.2.1: the callsign is asked at first launch, and only the audio background mode is declared. The callsign was APPTEST until 2026-11-29, when iOS 1.0.0 (57) was rejected because mrefd ignores callsigns of that shape (BRINGUP.md, BU-28); it is now Q0TEST, which passed a receive-only link to M17-CBR.
 
 ### Version release
 

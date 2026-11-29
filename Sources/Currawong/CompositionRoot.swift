@@ -532,8 +532,9 @@ extension CompositionRoot {
         case M17ReflectorClientError.connectTimedOut:
             advice =
                 "The reflector did not answer. The host or port may be wrong, the reflector "
-                + "may be offline, or this device may have no connection; they look the "
-                + "same from here. Check the address, and that you are online."
+                + "may be offline, this device may have no connection, or the reflector may "
+                + "not accept your callsign; they all look the same from here. Check the "
+                + "address, that you are online, and your callsign in Settings."
         case M17ReflectorClientError.transportClosed:
             advice =
                 "The connection closed before the reflector answered. Check that you are "

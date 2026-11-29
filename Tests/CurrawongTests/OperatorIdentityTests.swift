@@ -22,6 +22,31 @@ final class OperatorIdentityTests: XCTestCase {
         }
     }
 
+    /// mrefd's pattern, checked against what M17-CBR actually did with each
+    /// callsign on 2026-11-29 (BU-28), plus the shapes the pattern allows.
+    func testTheM17PatternMatchesWhatTheReflectorAccepted() {
+        for accepted in [
+            "Q0TEST", "N0CALL", "N0CALL-R", "VK1CPM-T", "VK1XYZ", "AP1TEST", "X0TEST",
+            "W1AW", "2E0ABC", "VK2/G4ABC", "VK1XYZ/P", "VK1XYZ M", "VK1XYZ.1",
+        ] {
+            XCTAssertTrue(OperatorIdentity.reflectorAccepts(accepted), accepted)
+        }
+        for refused in [
+            "QWW", "APPTEST", "NOCALL", "TEST1", "APPTEST1", "APP1TEST",
+            "VK100WIA", "vk1xyz", "", "VK1", "VK1ABCDE",
+        ] {
+            XCTAssertFalse(OperatorIdentity.reflectorAccepts(refused), refused)
+        }
+    }
+
+    /// The hint judges the normalised form, so lowercase is not a complaint,
+    /// and stays quiet on an empty field.
+    func testTheHintIgnoresCaseAndEmptiness() {
+        XCTAssertTrue(OperatorIdentity(callsign: " vk1xyz ").callsignLooksValid)
+        XCTAssertTrue(OperatorIdentity(callsign: "").callsignLooksValid)
+        XCTAssertFalse(OperatorIdentity(callsign: "qww").callsignLooksValid)
+    }
+
     func testTheComplaintHasWordsForTheOperator() {
         XCTAssertFalse(OperatorIdentity.ValidationError.missingCallsign.description.isEmpty)
     }

@@ -31,13 +31,52 @@ struct OperatorIdentity: Equatable, Sendable, Codable {
     /// What is wrong with an identity the operator has typed.
     enum ValidationError: Error, Equatable, CustomStringConvertible {
         case missingCallsign
+        /// The callsign is not one an M17 reflector will link. Raised only for
+        /// an M17 channel: see ``reflectorAccepts(_:)``.
+        case notAnM17Callsign(String)
 
         var description: String {
             switch self {
             case .missingCallsign:
                 return "Enter your callsign. Transmitting without identifying is not legal anywhere."
+            case .notAnM17Callsign(let callsign):
+                return "M17 reflectors only link a callsign shaped like one: one or two letters, "
+                    + "one or two digits, then up to four letters, as in VK1XYZ. A suffix such "
+                    + "as VK1XYZ-P is fine. \"\(callsign)\" is not, and a reflector ignores it "
+                    + "without saying why. Change it in Settings."
             }
         }
+    }
+
+    /// Whether an M17 reflector will link this callsign.
+    ///
+    /// The pattern is mrefd's, the reflector most of the M17 network runs:
+    /// its CONN handler matches the callsign against it and, on a miss, logs
+    /// the packet and **sends nothing back**. The client cannot tell that from
+    /// a reflector that is offline: both are an ACKN timeout. See BU-28.
+    ///
+    /// Written in ICU syntax from mrefd's POSIX one, which is why the separator
+    /// class spells out the backslash and the dot: in POSIX brackets a
+    /// backslash is literal. `[ -/]` is a range, space to slash, in both.
+    ///
+    /// Only M17 is held to it. Nothing says an AllStarLink or EchoLink node
+    /// wants the same shape, and special-event calls with three or more digits
+    /// (VK100WIA) are legitimate there.
+    static func reflectorAccepts(_ callsign: String) -> Bool {
+        let range = NSRange(callsign.startIndex..., in: callsign)
+        return m17CallsignPattern.firstMatch(in: callsign, range: range) != nil
+    }
+
+    private static let m17CallsignPattern = try! NSRegularExpression(
+        pattern: #"^([0-9]?[A-Z]{1,2}[0-9]{0,2}/)?[0-9]?[A-Z]{1,2}[0-9]{1,2}[A-Z]{1,4}([ -/.\\][A-Z0-9 -/.\\]*)?$"#)
+
+    /// Whether the callsign as typed looks like one, for a hint under the
+    /// field. Judged after the same trimming and uppercasing as
+    /// ``validated()``, so it never complains about case. Empty is not
+    /// flagged here: the field's own placeholder covers that.
+    var callsignLooksValid: Bool {
+        let callsign = normalisedCallsign
+        return callsign.isEmpty || Self.reflectorAccepts(callsign)
     }
 
     /// The callsign in the one form anything durable may be keyed by. Use this,

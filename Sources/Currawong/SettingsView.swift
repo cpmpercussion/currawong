@@ -87,6 +87,10 @@ struct SettingsView: View {
                     .autocorrectionDisabled()
             }
 
+            if !session.identity.callsignLooksValid {
+                CallsignHint()
+            }
+
             Text("Used on every channel.")
                 .font(.caption)
                 .foregroundStyle(.secondary)

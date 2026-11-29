@@ -3069,3 +3069,41 @@ locally" in the status panel.
 
 **Still to do:** switch between channels on a device, from an M17 channel and
 from each other mode, and see no alert.
+
+### BU-28 — an M17 reflector ignores a callsign it does not like, and the app blames the network ✅ FIXED 2026-11-29, not yet through App Review
+
+**Reported by App Review, 2026-11-27.** iOS 1.0.0 (57) was rejected under
+Guideline 2.1(a), "unable to connect a channel". The reviewer's screenshot shows
+M17-CBR module A and "The reflector did not answer… no ACKN from the reflector
+within 5.0 seconds".
+
+**What the server saw.** mrefd has run without a restart since 2026-08-19. Its
+log has one line at the time of the screenshot (09:42 PST, 04:42 AEDT), from
+Apple's 17.0.0.0/8:
+
+```
+Nov 28 04:42:08 mrefd: CONN packet from 17.11.44.25:43833 rejected because 'QWW' didn't pass the regex!
+```
+
+mrefd matches the CONN callsign against a pattern and, on a miss, logs it and
+sends nothing back. The client sees exactly what it sees when the reflector is
+unreachable. The pattern (`/opt/mrefd/protocol.cpp`, read on the VPS with the
+maintainer's permission) is one or two letters, one or two digits, then one
+to four letters, with an optional prefix and suffix.
+
+**The review notes were wrong too.** `docs/APP-STORE.md` told the reviewer to
+enter `APPTEST`, which fails the same pattern. Receive-only links to M17-CBR on
+2026-11-29: `APPTEST`, `QWW`, `NOCALL`, `TEST1` and `APP1TEST` time out;
+`Q0TEST`, `N0CALL`, `N0CALL-R` and `VK1CPM-T` link. No `APPTEST` connection
+appears in mrefd's log since August, so the macOS 1.0.0 review passed without
+linking to M17-CBR at all.
+
+**The fix.** `OperatorIdentity.reflectorAccepts(_:)` holds mrefd's pattern.
+Connecting an M17 channel with a callsign that fails it raises "Check your
+callsign" and dials nothing. The Welcome screen and Settings show a hint under
+the callsign field, without blocking, because AllStarLink and EchoLink do not
+need the same shape and special-event calls with three digits are real. The M17
+timeout message now names the callsign among its causes. The review notes use
+`Q0TEST`: it passes, and no country has a Q prefix, so it cannot be anyone's.
+
+**Still to do:** a review pass on the next build.
