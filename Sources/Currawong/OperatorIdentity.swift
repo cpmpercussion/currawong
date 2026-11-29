@@ -44,8 +44,38 @@ struct OperatorIdentity: Equatable, Sendable, Codable {
                     + "one or two digits, then up to four letters, as in VK1XYZ. A suffix such "
                     + "as VK1XYZ-P is fine. \"\(callsign)\" is not, and a reflector ignores it "
                     + "without saying why. Change it in Settings."
+                    + (OperatorIdentity.suggestion(for: callsign).map { " " + Self.didYouMean($0) } ?? "")
             }
         }
+
+        /// "Did you mean …?" for a callsign ``suggestion(for:)`` produced.
+        static func didYouMean(_ suggestion: String) -> String {
+            "Did you mean \(suggestion), with digits where it has the letters O or I?"
+        }
+    }
+
+    /// The callsign the operator probably meant, when swapping one letter O
+    /// for a zero, or one letter I for a one, makes a refused callsign one an
+    /// M17 reflector accepts. Nil when it is already accepted, or when no
+    /// single swap, or more than one, would fix it: a guess between two is
+    /// worse than none.
+    static func suggestion(for callsign: String) -> String? {
+        guard !reflectorAccepts(callsign) else { return nil }
+        let characters = Array(callsign)
+        var fixes = Set<String>()
+        for (index, character) in characters.enumerated() {
+            let digit: Character
+            switch character {
+            case "O": digit = "0"
+            case "I": digit = "1"
+            default: continue
+            }
+            var candidate = characters
+            candidate[index] = digit
+            let fixed = String(candidate)
+            if reflectorAccepts(fixed) { fixes.insert(fixed) }
+        }
+        return fixes.count == 1 ? fixes.first : nil
     }
 
     /// Whether an M17 reflector will link this callsign.

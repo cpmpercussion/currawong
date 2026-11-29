@@ -88,7 +88,7 @@ struct SettingsView: View {
             }
 
             if !session.identity.callsignLooksValid {
-                CallsignHint()
+                CallsignHint(callsign: session.identity.callsign)
             }
 
             Text("Used on every channel.")

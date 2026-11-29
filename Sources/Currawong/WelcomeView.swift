@@ -35,7 +35,7 @@ struct WelcomeView: View {
                 .onSubmit(submit)
 
             if !OperatorIdentity(callsign: callsign).callsignLooksValid {
-                CallsignHint()
+                CallsignHint(callsign: callsign)
             }
 
             Button("Continue", action: submit)
@@ -58,16 +58,24 @@ struct WelcomeView: View {
 /// A warning under a callsign field that what was typed does not look like a
 /// callsign. Advisory: only M17 refuses it, in ``RadioSession/connect(proxy:)``.
 struct CallsignHint: View {
-    var body: some View {
-        Label(
+    /// The callsign as typed.
+    let callsign: String
+
+    private var text: String {
+        let base =
             "That does not look like a callsign. M17 reflectors only link one shaped "
-                + "like VK1XYZ: letters, a digit, letters.",
-            systemImage: "exclamationmark.triangle"
-        )
-        .font(.caption)
-        .foregroundStyle(.orange)
-        .fixedSize(horizontal: false, vertical: true)
-        .accessibilityIdentifier("callsign.hint")
+            + "like VK1XYZ: letters, a digit, letters."
+        let normalised = OperatorIdentity(callsign: callsign).normalisedCallsign
+        guard let suggestion = OperatorIdentity.suggestion(for: normalised) else { return base }
+        return base + " " + OperatorIdentity.ValidationError.didYouMean(suggestion)
+    }
+
+    var body: some View {
+        Label(text, systemImage: "exclamationmark.triangle")
+            .font(.caption)
+            .foregroundStyle(.orange)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityIdentifier("callsign.hint")
     }
 }
 
