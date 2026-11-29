@@ -1,4 +1,4 @@
-# App Store listing — Currawong 1.0.0
+# App Store listing — Currawong 1.0.1
 
 The text entered in App Store Connect, field by field. It makes claims about
 the app, so a change to what the app does is a change here in the same PR
@@ -76,7 +76,7 @@ China mainland removes VoIP-style apps that lack a local licence. Excluding it a
 
 ## Version page
 
-*Distribution ▸ iOS App / macOS App ▸ 1.0.0*
+*Distribution ▸ iOS App / macOS App ▸ 1.0.1*
 
 ### Promotional Text (133 / 170)
 
@@ -139,9 +139,9 @@ The app name and the subtitle's words are already indexed, so the three network 
 
 ### Version
 
-`1.0.0`
+`1.0.1`
 
-Matches CFBundleShortVersionString in project.yml on the v1.0.0-rc branch.
+Matches CFBundleShortVersionString in project.yml. macOS shipped as 1.0.0. iOS 1.0.0 was rejected (BU-28), and its version record in App Store Connect is renamed to 1.0.1 rather than a new one created: the approved macOS 1.0.0 closed that version to new builds, which a shared project uploads for both platforms.
 
 ### Copyright
 
