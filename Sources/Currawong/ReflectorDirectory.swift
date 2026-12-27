@@ -89,6 +89,12 @@ protocol ReflectorDirectory: Sendable {
     func reflectors() async throws -> [M17Reflector]
 }
 
+/// A saved copy of the reflector list, and when it was generated.
+struct ReflectorSnapshot: Equatable, Sendable {
+    var reflectors: [M17Reflector]
+    var date: Date
+}
+
 /// Why the reflector list could not be had.
 enum ReflectorDirectoryError: Error, Equatable, CustomStringConvertible {
     /// The request failed or was not answered with success.
@@ -121,6 +127,9 @@ enum ReflectorDirectoryError: Error, Equatable, CustomStringConvertible {
 /// The reflector chooser's state, shaped like ``StationBrowser``. Unlike that
 /// one, it may fetch on appear: the list is a static file, where an EchoLink
 /// fetch would seize a public proxy.
+///
+/// Until a fetch succeeds it offers the copy shipped with the app, so an
+/// outage or a slow network still leaves somewhere to connect to.
 @MainActor
 final class ReflectorBrowser: ObservableObject {
     /// What the operator typed to narrow the list.
@@ -135,15 +144,25 @@ final class ReflectorBrowser: ObservableObject {
     /// When the list was fetched, so the browser can show its age.
     @Published private(set) var fetchedAt: Date?
 
+    /// The date of the shipped copy while that is what ``reflectors`` holds;
+    /// `nil` once a fetch has succeeded.
+    @Published private(set) var snapshotDate: Date?
+
     private let directory: ReflectorDirectory
+    private let snapshot: @MainActor () -> ReflectorSnapshot?
     private let now: @MainActor () -> Date
     private var fetchTask: Task<Void, Never>?
 
     /// Bumped by every ``load()``, so a superseded fetch can tell.
     private var generation = 0
 
-    init(directory: ReflectorDirectory, now: @escaping @MainActor () -> Date = { Date() }) {
+    init(
+        directory: ReflectorDirectory,
+        snapshot: @escaping @MainActor () -> ReflectorSnapshot? = { nil },
+        now: @escaping @MainActor () -> Date = { Date() }
+    ) {
         self.directory = directory
+        self.snapshot = snapshot
         self.now = now
     }
 
@@ -168,6 +187,11 @@ final class ReflectorBrowser: ObservableObject {
     func load() {
         fetchTask?.cancel()
 
+        if reflectors.isEmpty, let snapshot = snapshot() {
+            reflectors = snapshot.reflectors
+            snapshotDate = snapshot.date
+        }
+
         isLoading = true
         failure = nil
         generation += 1
@@ -182,9 +206,13 @@ final class ReflectorBrowser: ObservableObject {
             do {
                 let fetched = try await self.directory.reflectors()
                 guard !Task.isCancelled, self.generation == generation else { return }
+                // An empty list is a fault at the other end, and must not
+                // replace one that has something in it.
+                guard !fetched.isEmpty else { throw ReflectorDirectoryError.empty }
                 self.reflectors = fetched
+                self.snapshotDate = nil
                 self.fetchedAt = self.now()
-                self.failure = fetched.isEmpty ? ReflectorDirectoryError.empty.description : nil
+                self.failure = nil
             } catch is CancellationError {
                 return
             } catch {

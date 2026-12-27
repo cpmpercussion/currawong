@@ -182,6 +182,43 @@ final class M17HostFileTests: XCTestCase {
         XCTAssertEqual(reflectors.map(\.designator), ["M17-002", "URF018"])
     }
 
+    /// BU-29. Verbatim from the published file of 2026-12-27: `modules` is a
+    /// bare string, not an array.
+    func testReadsModulesGivenAsABareString() throws {
+        let reflectors = try M17HostFile.parse(Self.hostFile(Self.vexEntry, Self.urfEntry))
+
+        XCTAssertEqual(reflectors.map(\.designator), ["VEX10418", "URF018"])
+        XCTAssertEqual(
+            reflectors.first?.modules, [ReflectorModule(letter: "A", note: nil)])
+        XCTAssertEqual(reflectors.first?.isMultiprotocol, false)
+    }
+
+    /// BU-29. The file is somebody else's, so one entry in a shape nobody has
+    /// seen before must cost that entry and not the list.
+    func testSkipsAnEntryItCannotReadAndKeepsTheRest() throws {
+        let reflectors = try M17HostFile.parse(
+            Self.hostFile(
+                #"{ "designator": "M17-BAD", "modules": 7, "port": 17000 }"#,
+                #"{ "designator": "M17-PRT", "modules": ["A"], "port": 170000 }"#,
+                #"{ "modules": ["A"] }"#,
+                "null",
+                Self.urfEntry))
+
+        XCTAssertEqual(reflectors.map(\.designator), ["URF018"])
+    }
+
+    /// If nothing decodes, the format has changed, and saying the list was
+    /// empty would hide that.
+    func testAFileWhereNoEntryDecodesIsMalformed() {
+        XCTAssertThrowsError(
+            try M17HostFile.parse(Self.hostFile(#"{ "designator": 1 }"#, #"{ "designator": 2 }"#))
+        ) { error in
+            guard case ReflectorDirectoryError.malformed = error else {
+                return XCTFail("expected .malformed, got \(error)")
+            }
+        }
+    }
+
     func testRejectsSomethingThatIsNotTheHostFile() {
         XCTAssertThrowsError(try M17HostFile.parse(Data("<html>not json</html>".utf8))) { error in
             guard case ReflectorDirectoryError.malformed = error else {
@@ -195,6 +232,39 @@ final class M17HostFileTests: XCTestCase {
     /// to show rather than about the bytes.
     func testAnEmptyListIsNotAParseFailure() throws {
         XCTAssertEqual(try M17HostFile.parse(Data(#"{"reflectors": []}"#.utf8)).count, 0)
+    }
+
+    // MARK: - The copy shipped with the app (APP-51)
+
+    /// The tests are hosted by the app, so `Bundle.main` is the shipped one.
+    /// M17-CBR module A is where the App Review notes send the reviewer.
+    func testTheShippedCopyIsReadableAndHasTheReviewersReflector() throws {
+        let snapshot = try XCTUnwrap(M17HostFile.bundled())
+
+        XCTAssertGreaterThan(snapshot.reflectors.count, 100)
+        XCTAssertLessThan(snapshot.date, Date())
+
+        let reviewed = try XCTUnwrap(
+            snapshot.reflectors.first { $0.designator == "M17-CBR" })
+        XCTAssertTrue(reviewed.hasDialableHost)
+        XCTAssertTrue(reviewed.modules.contains { $0.letter == "A" })
+    }
+
+    func testASnapshotCarriesTheDateItWasGenerated() throws {
+        let data = Data(
+            """
+            { "_metadata": { "generated": "2026-12-27 20:48:21 UTC" },
+              "reflectors": [\(Self.vexEntry)] }
+            """.utf8)
+
+        let snapshot = try XCTUnwrap(M17HostFile.snapshot(from: data))
+        XCTAssertEqual(snapshot.date, Date(timeIntervalSince1970: 1_798_404_501))
+        XCTAssertEqual(snapshot.reflectors.map(\.designator), ["VEX10418"])
+    }
+
+    /// Without a date the operator could not be told how old the list is.
+    func testAnUndatedCopyIsNotOffered() {
+        XCTAssertNil(M17HostFile.snapshot(from: Self.hostFile(Self.vexEntry)))
     }
 
     // MARK: - Against the real file
@@ -446,6 +516,21 @@ final class M17HostFileTests: XCTestCase {
           ],
           "network_type": "business",
           "description": ""
+        }
+        """
+
+    /// Verbatim from the published file, trimmed to the fields the app reads.
+    private static let vexEntry = """
+        {
+          "designator": "VEX10418",
+          "name": "VEX418",
+          "url": "https://ref.littleteapot.org",
+          "dns": "vex.littleteapot.org",
+          "ipv4": "144.217.71.153",
+          "modules": "A",
+          "port": 17000,
+          "sponsor": "W3LBY",
+          "country": "US"
         }
         """
 

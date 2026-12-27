@@ -141,6 +141,8 @@ The app name and the subtitle's words are already indexed, so the three network 
 
 `1.0.1`
 
+Run **make reflectors** and commit the result before building a release, so the bundled M17 reflector list is current.
+
 Matches CFBundleShortVersionString in project.yml. macOS shipped as 1.0.0. iOS 1.0.0 was rejected (BU-28), and its version record in App Store Connect is renamed to 1.0.1 rather than a new one created: the approved macOS 1.0.0 closed that version to new builds, which a shared project uploads for both platforms.
 
 ### Copyright

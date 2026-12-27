@@ -52,9 +52,74 @@ final class ReflectorBrowserTests: XCTestCase {
         let browser = ReflectorBrowser(directory: FakeReflectorDirectory(reflectors: []))
 
         browser.load()
-        await waitUntil("the fetch finishes") { browser.fetchedAt != nil }
+        await waitUntil("the fetch finishes") { browser.failure != nil }
 
         XCTAssertEqual(browser.failure, ReflectorDirectoryError.empty.description)
+        XCTAssertFalse(browser.hasList, "nothing was had, so reappearing should try again")
+    }
+
+    // MARK: - The copy shipped with the app (APP-51)
+
+    private static let snapshotDate = Date(timeIntervalSince1970: 1_700_000_000)
+
+    private func browserWithSnapshot(_ directory: FakeReflectorDirectory) -> ReflectorBrowser {
+        ReflectorBrowser(
+            directory: directory,
+            snapshot: {
+                ReflectorSnapshot(
+                    reflectors: [.fake(designator: "M17-OLD")], date: Self.snapshotDate)
+            })
+    }
+
+    func testTheShippedCopyShowsWhileFetchingAndGivesWayToTheLiveList() async {
+        let directory = FakeReflectorDirectory(reflectors: [.fake(designator: "M17-NEW")])
+        directory.holdUntilReleased = true
+        let browser = browserWithSnapshot(directory)
+
+        browser.loadIfNeeded()
+        XCTAssertTrue(browser.isLoading)
+        XCTAssertEqual(browser.reflectors.map(\.designator), ["M17-OLD"])
+        XCTAssertEqual(browser.snapshotDate, Self.snapshotDate)
+
+        directory.release()
+        await waitUntil("the live list arrives") { browser.hasList }
+        XCTAssertEqual(browser.reflectors.map(\.designator), ["M17-NEW"])
+        XCTAssertNil(browser.snapshotDate)
+    }
+
+    /// The failure is still reported, and the shipped copy does not count as
+    /// having the list, so the pane tries again when it reappears.
+    func testTheShippedCopySurvivesAFailedFetch() async {
+        let directory = FakeReflectorDirectory(error: FakeReflectorDirectory.ListUnreachable())
+        let browser = browserWithSnapshot(directory)
+
+        browser.loadIfNeeded()
+        await waitUntil("the failure lands") { browser.failure != nil && !browser.isLoading }
+        XCTAssertEqual(browser.reflectors.map(\.designator), ["M17-OLD"])
+        XCTAssertEqual(browser.snapshotDate, Self.snapshotDate)
+        XCTAssertFalse(browser.hasList)
+
+        browser.loadIfNeeded()
+        await waitUntil("it tries again") { directory.fetchCount == 2 }
+    }
+
+    /// A live list is newer than the shipped copy, whatever the refresh does.
+    func testAFailedOrEmptyRefreshKeepsTheLiveList() async {
+        let directory = FakeReflectorDirectory(reflectors: [.fake(designator: "M17-NEW")])
+        let browser = browserWithSnapshot(directory)
+        browser.load()
+        await waitUntil("the live list arrives") { browser.hasList }
+
+        directory.reflectorsToReturn = []
+        browser.load()
+        await waitUntil("the empty refresh lands") { browser.failure != nil }
+        XCTAssertEqual(browser.reflectors.map(\.designator), ["M17-NEW"])
+
+        directory.error = FakeReflectorDirectory.ListUnreachable()
+        browser.load()
+        await waitUntil("the failed refresh lands") { browser.failure != nil }
+        XCTAssertEqual(browser.reflectors.map(\.designator), ["M17-NEW"])
+        XCTAssertNil(browser.snapshotDate)
     }
 
     /// **The difference from the station browser.** That one must never fetch

@@ -2461,3 +2461,18 @@ and time what the app shows. The inferred rows above are the ones to settle.
 **Done when:** on a staged handover in each mode the app notices within a few
 seconds, never transmits into the dead path past that, and either is linked
 again or says why not.
+
+### APP-51 — a reflector list ships with the app
+**Prompted by:** `BU-29`. The M17 chooser depended wholly on a file somebody
+else publishes, so a fault there left a new user with nowhere to go.
+
+**Delivered.** `Sources/Currawong/M17Hosts.json` is a verbatim copy of the
+published host file. `ReflectorBrowser` offers it from the first load until a
+fetch succeeds. If the fetch fails or is cancelled the copy stays, with its date
+and a note that some reflectors may have moved. It does not count as having the
+list, so the pane tries again when it reappears. `make reflectors` refreshes the
+copy, and a unit test checks that it parses and contains M17-CBR module A, which
+the App Review notes rely on. The data is CC BY 4.0 and the pane already carries
+the credit.
+
+**Still to do:** see it on an iPad in Airplane Mode.
