@@ -3107,3 +3107,38 @@ timeout message now names the callsign among its causes. The review notes use
 `Q0TEST`: it passes, and no country has a Q prefix, so it cannot be anyone's.
 
 **Still to do:** a review pass on the next build.
+
+### BU-29 — one odd entry in the published reflector file loses the whole list ✅ FIXED 2026-12-27, not yet through App Review
+
+**Reported by App Review, 2026-12-16.** iOS 1.0.1 (60) was rejected under
+Guideline 2.1(a): "an error appeared when we chose M17 and the reflector list
+did not load".
+
+**The cause.** The host file is up and answers normally. One entry in it, a VEX
+reflector, gives `modules` as the string `"A"` where every other entry gives an
+array. `M17HostFile` decoded the array of entries all-or-nothing, so that entry
+threw and the operator got "The reflector list was not in the expected format"
+and no reflectors.
+
+**When.** From the history of `M17-Project/hostfiles`, checking every published
+version since 2026-08-10 (UTC):
+
+| Published | Entry with a string `modules` |
+|---|---|
+| to 2026-12-08 23:40 | none |
+| 2026-12-08 23:40 to 2026-12-10 02:57 | `VEX01` |
+| 2026-12-10 02:57 to 2026-12-11 10:21 | none |
+| 2026-12-11 10:21 to 2026-12-22 02:16 | `VEX418` |
+| 2026-12-22 02:16 to at least 2026-12-27 20:48 | `VEX10418` |
+
+So the list worked when 1.0.1 was submitted on 2026-11-29 and was broken for
+every user, on every platform, when it was reviewed. macOS 1.0.0 has the same
+parser.
+
+**The fix.** A string `modules` is read as its letters. Any entry that still
+does not decode is skipped and the rest are kept; only a file where no entry
+decodes is reported as malformed.
+
+**Still to do:** a review pass on the next build, and a report to
+`M17-Project/hostfiles`. Publishing an array there would repair the copies
+already installed.

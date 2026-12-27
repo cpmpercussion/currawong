@@ -44,8 +44,12 @@ enum M17HostFile {
     /// Parses the host file. Entries with no host or address are kept, and
     /// the row says so, rather than silently missing from the list.
     ///
+    /// An entry that does not decode is skipped, so that one bad entry in a
+    /// file somebody else publishes cannot cost the operator all the others.
+    ///
     /// - Throws: ``ReflectorDirectoryError/malformed(detail:)`` if the file is
-    ///   not JSON in the documented shape.
+    ///   not JSON in the documented shape, or has entries and none of them
+    ///   decode.
     static func parse(_ data: Data) throws -> [M17Reflector] {
         let decoded: HostFile
         do {
@@ -53,13 +57,32 @@ enum M17HostFile {
         } catch {
             throw ReflectorDirectoryError.malformed(detail: "\(error)")
         }
-        return decoded.reflectors.compactMap(\.reflector)
+        let entries = decoded.reflectors.compactMap(\.entry)
+        if entries.isEmpty, let problem = decoded.reflectors.first?.problem {
+            throw ReflectorDirectoryError.malformed(detail: problem)
+        }
+        return entries.compactMap(\.reflector)
     }
 
     // MARK: - The file's own shape
 
     private struct HostFile: Decodable {
-        var reflectors: [Entry]
+        var reflectors: [ListedEntry]
+    }
+
+    /// One element of the array, decoded without throwing: an error thrown
+    /// here would fail the whole array.
+    private struct ListedEntry: Decodable {
+        var entry: Entry?
+        var problem: String?
+
+        init(from decoder: any Decoder) {
+            do {
+                entry = try Entry(from: decoder)
+            } catch {
+                problem = "\(error)"
+            }
+        }
     }
 
     private struct Entry: Decodable {
@@ -125,8 +148,8 @@ enum M17HostFile {
         }
     }
 
-    /// `modules` is an array of letters on a native M17 reflector and an array
-    /// of objects on a URF one.
+    /// `modules` is an array of letters on a native M17 reflector, an array of
+    /// objects on a URF one, and on some VEX entries a bare string of letters.
     private enum Modules: Decodable {
         case letters([String])
         case detailed([DescribedModule])
@@ -135,6 +158,10 @@ enum M17HostFile {
             let container = try decoder.singleValueContainer()
             if let letters = try? container.decode([String].self) {
                 self = .letters(letters)
+                return
+            }
+            if let letters = try? container.decode(String.self) {
+                self = .letters(letters.filter(\.isLetter).map { String($0) })
                 return
             }
             self = .detailed(try container.decode([DescribedModule].self))
