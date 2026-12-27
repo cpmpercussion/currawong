@@ -29,6 +29,13 @@ struct ReflectorBrowserView: View {
         return formatter
     }()
 
+    private static let snapshotFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.dateStyle = .medium
+        formatter.timeStyle = .none
+        return formatter
+    }()
+
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             header
@@ -104,6 +111,18 @@ struct ReflectorBrowserView: View {
                 .font(.footnote)
                 .foregroundStyle(.orange)
                 .fixedSize(horizontal: false, vertical: true)
+        }
+
+        // Not while loading: the live list usually replaces it in a moment.
+        if let date = browser.snapshotDate, !browser.isLoading {
+            Text(
+                "Showing the list that came with the app, from "
+                    + "\(Self.snapshotFormatter.string(from: date)). Some reflectors may have "
+                    + "moved or closed since."
+            )
+            .font(.footnote)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
         }
 
         if !canChoose {

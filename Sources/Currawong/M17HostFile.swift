@@ -51,12 +51,46 @@ enum M17HostFile {
     ///   not JSON in the documented shape, or has entries and none of them
     ///   decode.
     static func parse(_ data: Data) throws -> [M17Reflector] {
-        let decoded: HostFile
+        try reflectors(in: decode(data))
+    }
+
+    /// The copy of the host file shipped in the app, or `nil` if it is missing,
+    /// unreadable or undated. `scripts/refresh-reflectors.sh` updates it.
+    static func bundled(in bundle: Bundle = .main) -> ReflectorSnapshot? {
+        guard let url = bundle.url(forResource: "M17Hosts", withExtension: "json"),
+            let data = try? Data(contentsOf: url)
+        else { return nil }
+        return snapshot(from: data)
+    }
+
+    /// Reads a saved host file together with the date it was generated.
+    static func snapshot(from data: Data) -> ReflectorSnapshot? {
+        guard let decoded = try? decode(data),
+            let generated = decoded.metadata?.generated,
+            let date = generatedFormatter.date(from: generated),
+            let reflectors = try? reflectors(in: decoded), !reflectors.isEmpty
+        else { return nil }
+        return ReflectorSnapshot(reflectors: reflectors, date: date)
+    }
+
+    /// Reads the file's own stamp, `2026-12-27 20:48:21 UTC`.
+    private static let generatedFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(identifier: "UTC")
+        formatter.dateFormat = "yyyy-MM-dd HH:mm:ss 'UTC'"
+        return formatter
+    }()
+
+    private static func decode(_ data: Data) throws -> HostFile {
         do {
-            decoded = try JSONDecoder().decode(HostFile.self, from: data)
+            return try JSONDecoder().decode(HostFile.self, from: data)
         } catch {
             throw ReflectorDirectoryError.malformed(detail: "\(error)")
         }
+    }
+
+    private static func reflectors(in decoded: HostFile) throws -> [M17Reflector] {
         let entries = decoded.reflectors.compactMap(\.entry)
         if entries.isEmpty, let problem = decoded.reflectors.first?.problem {
             throw ReflectorDirectoryError.malformed(detail: problem)
@@ -67,7 +101,25 @@ enum M17HostFile {
     // MARK: - The file's own shape
 
     private struct HostFile: Decodable {
+        var metadata: Metadata?
         var reflectors: [ListedEntry]
+
+        enum CodingKeys: String, CodingKey {
+            case metadata = "_metadata"
+            case reflectors
+        }
+
+        /// The metadata is optional even when malformed: only the bundled
+        /// copy needs its date.
+        init(from decoder: any Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            metadata = try? container.decode(Metadata.self, forKey: .metadata)
+            reflectors = try container.decode([ListedEntry].self, forKey: .reflectors)
+        }
+    }
+
+    private struct Metadata: Decodable {
+        var generated: String?
     }
 
     /// One element of the array, decoded without throwing: an error thrown

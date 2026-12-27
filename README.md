@@ -82,8 +82,9 @@ a destination; choosing one adds the channel.
 - **Reflector chooser (M17).** Populated from the host file the M17 Project
   publishes at
   [`M17Hosts.json`](https://m17-project.github.io/hostfiles/M17Hosts.json)
-  (the underlying data is DVRef's, used under CC BY 4.0). The module is what
-  you actually pick. Multiprotocol URF reflectors are included but marked, and
+  (the underlying data is DVRef's, used under CC BY 4.0). A copy ships in the app
+  and is offered until the live list arrives; `make reflectors` refreshes it.
+  The module is what you actually pick. Multiprotocol URF reflectors are included but marked, and
   only their M17 and transcoding modules are offered: linking to a DMR module
   is not supported.
 - **Node lookup (AllStarLink).** A node number is what gets quoted on the air;

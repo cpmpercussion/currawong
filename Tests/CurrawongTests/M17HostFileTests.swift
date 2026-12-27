@@ -234,6 +234,39 @@ final class M17HostFileTests: XCTestCase {
         XCTAssertEqual(try M17HostFile.parse(Data(#"{"reflectors": []}"#.utf8)).count, 0)
     }
 
+    // MARK: - The copy shipped with the app (APP-51)
+
+    /// The tests are hosted by the app, so `Bundle.main` is the shipped one.
+    /// M17-CBR module A is where the App Review notes send the reviewer.
+    func testTheShippedCopyIsReadableAndHasTheReviewersReflector() throws {
+        let snapshot = try XCTUnwrap(M17HostFile.bundled())
+
+        XCTAssertGreaterThan(snapshot.reflectors.count, 100)
+        XCTAssertLessThan(snapshot.date, Date())
+
+        let reviewed = try XCTUnwrap(
+            snapshot.reflectors.first { $0.designator == "M17-CBR" })
+        XCTAssertTrue(reviewed.hasDialableHost)
+        XCTAssertTrue(reviewed.modules.contains { $0.letter == "A" })
+    }
+
+    func testASnapshotCarriesTheDateItWasGenerated() throws {
+        let data = Data(
+            """
+            { "_metadata": { "generated": "2026-12-27 20:48:21 UTC" },
+              "reflectors": [\(Self.vexEntry)] }
+            """.utf8)
+
+        let snapshot = try XCTUnwrap(M17HostFile.snapshot(from: data))
+        XCTAssertEqual(snapshot.date, Date(timeIntervalSince1970: 1_798_404_501))
+        XCTAssertEqual(snapshot.reflectors.map(\.designator), ["VEX10418"])
+    }
+
+    /// Without a date the operator could not be told how old the list is.
+    func testAnUndatedCopyIsNotOffered() {
+        XCTAssertNil(M17HostFile.snapshot(from: Self.hostFile(Self.vexEntry)))
+    }
+
     // MARK: - Against the real file
 
     /// Parses an actual downloaded copy of the host file, when one is pointed

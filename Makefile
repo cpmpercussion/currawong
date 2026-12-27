@@ -11,6 +11,7 @@
 #   make test-macos   run the unit tests on macOS
 #   make screenshots  App Store screenshots into build/screenshots (APP-39)
 #   make resolved     refresh the committed Package.resolved pin (Xcode Cloud)
+#   make reflectors   refresh the bundled M17 reflector list (APP-51)
 #   make clean        remove generated project and build output
 #   make distclean    ...and any local build tree
 #
@@ -58,7 +59,7 @@ XCB := xcodebuild -project $(PROJECT) -scheme $(SCHEME) -derivedDataPath $(DERIV
 # The dependency pin Xcode Cloud reads; see the `resolved` target.
 PINNED_RESOLVED := ci_scripts/Package.resolved
 
-.PHONY: all generate build build-macos test test-macos asan-macos screenshots release-macos resolved clean distclean simulator
+.PHONY: all generate build build-macos test test-macos asan-macos screenshots release-macos resolved reflectors clean distclean simulator
 
 all: build test
 
@@ -137,6 +138,11 @@ resolved: $(PROJECT)
 	cp $(PROJECT)/project.xcworkspace/xcshareddata/swiftpm/Package.resolved \
 	   $(PINNED_RESOLVED)
 	@echo "Refreshed $(PINNED_RESOLVED) — commit it."
+
+# The reflector list the app offers until it has fetched the live one. Run
+# before a release and commit the result.
+reflectors:
+	scripts/refresh-reflectors.sh
 
 # Prints the simulator `make test` would pick, for when it picks a surprising one.
 simulator:

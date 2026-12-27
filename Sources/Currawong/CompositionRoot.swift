@@ -121,7 +121,8 @@ final class CompositionRoot {
         self.session = session
         self.stationBrowser = StationBrowser(directory: stationDirectory)
         self.proxyPicker = proxyPicker
-        self.reflectorBrowser = ReflectorBrowser(directory: reflectorDirectory)
+        self.reflectorBrowser = ReflectorBrowser(
+            directory: reflectorDirectory, snapshot: { M17HostFile.bundled() })
         self.nodeLocator = NodeLocator(lookup: nodeLookup)
         self.portalLogin = PortalLoginController(login: portalLogin)
     }
