@@ -1,0 +1,92 @@
+name: BU-30 probe
+# Drives the real microphone path in the simulator, on iOS 27 where PTT crashes
+# and on iOS 26 as a control. A crashing case is a finding, not a CI fault, so
+# this is not part of `CI` and runs only for the branch investigating BU-30.
+on:
+  push:
+    branches: [claude/modest-lovelace-n5m84c]
+    paths:
+      - .github/workflows/bu30-probe.yml
+      - Tests/CurrawongTests/BU30TapProbeTests.swift
+      - Sources/**
+      - project.yml
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: iOS 27.2
+            runner: xcode-27
+            xcode: /Applications/Xcode_27.2.app
+            os: '27.2'
+            flags: DEBUG BU30_PROBE BU30_SDK27
+          - name: iOS 26.5 (control)
+            runner: macos-26
+            xcode: /Applications/Xcode_26.5.app
+            os: '26.5'
+            flags: DEBUG BU30_PROBE
+    env:
+      DEVELOPER_DIR: ${{ matrix.xcode }}/Contents/Developer
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install xcodegen && xcodegen generate
+      - name: Audio devices before
+        run: system_profiler SPAudioDataType
+      # A simulator borrows the Mac's input device, and a runner may have none.
+      - name: Install a virtual audio device
+        run: |
+          brew install --cask blackhole-2ch || true
+          sudo killall coreaudiod || true
+          sleep 5
+          system_profiler SPAudioDataType
+      - name: Boot a simulator
+        run: |
+          udid=$(xcrun simctl list devices available -j | python3 -c "
+          import json, sys
+          for runtime, devices in json.load(sys.stdin)['devices'].items():
+              if runtime.endswith('iOS-' + '${{ matrix.os }}'.replace('.', '-')):
+                  for d in devices:
+                      if d['name'] == 'iPhone 17':
+                          print(d['udid']); sys.exit()
+          ")
+          test -n "$udid"
+          echo "UDID=$udid" >> "$GITHUB_ENV"
+          xcrun simctl boot "$udid"
+          xcrun simctl bootstatus "$udid"
+      - name: Build
+        run: |
+          set -o pipefail
+          xcodebuild build-for-testing -scheme Currawong -derivedDataPath DD \
+            -destination "id=$UDID" CODE_SIGNING_ALLOWED=NO \
+            SWIFT_ACTIVE_COMPILATION_CONDITIONS='${{ matrix.flags }}' | grep -E "error:|warning: .*[Tt]ap|BUILD|SUCCEEDED|FAILED"
+      - name: Probe
+        run: |
+          xcrun simctl install "$UDID" DD/Build/Products/Debug-iphonesimulator/Currawong.app
+          xcrun simctl privacy "$UDID" grant microphone au.charlesmartin.currawong
+          xcodebuild test-without-building -scheme Currawong -derivedDataPath DD \
+            -destination "id=$UDID" -parallel-testing-enabled NO \
+            -only-testing:CurrawongTests/BU30TapProbeTests > probe.log 2>&1 || true
+          grep -E "BU30|Terminating app|reason:|required condition|avae|avfaudio|Test Case|error:|crash|Restarting|Executed" probe.log || tail -100 probe.log
+      - name: Simulator log
+        if: always()
+        run: |
+          xcrun simctl spawn "$UDID" log show --last 15m --style compact \
+            --predicate 'process == "Currawong" AND (eventMessage CONTAINS "avae" OR eventMessage CONTAINS "Terminating" OR eventMessage CONTAINS "required condition" OR eventMessage CONTAINS "tap" OR subsystem == "com.apple.avfaudio")' | tail -200 || true
+          for f in ~/Library/Logs/DiagnosticReports/Currawong*.ips; do
+            [ -f "$f" ] && echo "== $f" && head -c 6000 "$f"
+          done || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: probe-${{ matrix.os }}
+          path: |
+            probe.log
+            ~/Library/Logs/DiagnosticReports/*.ips
