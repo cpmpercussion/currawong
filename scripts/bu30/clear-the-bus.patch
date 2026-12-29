@@ -1,0 +1,16 @@
+diff --git a/Sources/RadioCore/CaptureTapInstaller.swift b/Sources/RadioCore/CaptureTapInstaller.swift
+index 62f9cb6..373a9e1 100644
+--- a/Sources/RadioCore/CaptureTapInstaller.swift
++++ b/Sources/RadioCore/CaptureTapInstaller.swift
+@@ -118,6 +118,11 @@ final class EngineInputTapHost: CaptureTapHost {
+     }
+ 
+     func installTap(bufferSize: AVAudioFrameCount, body: @escaping (AVAudioPCMBuffer) -> Void) {
++        // Clear the bus first: a second tap on one bus raises, and `stop()` can
++        // end a session without reaching the engine, which leaves its tap
++        // behind with nothing recording that it is there. Removing a tap that
++        // does not exist is harmless.
++        engine.inputNode.removeTap(onBus: 0)
+         // `format: nil` — see the protocol's documentation. This is the line
+         // RC-15 is about.
+         engine.inputNode.installTap(onBus: 0, bufferSize: bufferSize, format: nil) { buffer, _ in

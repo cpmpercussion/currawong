@@ -97,6 +97,26 @@ final class BU30TapProbeTests: XCTestCase {
         try await press(audio)
     }
 
+    /// `AudioPipeline.stop()` gives up on the engine after 0.1 s. Here the
+    /// engine is held for longer than that, by converting a very long block of
+    /// received audio, so the release leaves its tap on the bus.
+    func testPressAfterAReleaseThatCouldNotReachTheEngine() async throws {
+        let audio = try await connected()
+        try audio.startCapture { _ in }
+        await pause(0.5)
+        let hold = Task.detached {
+            audio.enqueuePlayback([Int16](repeating: 0, count: 8_000_000))
+        }
+        await pause(0.1)
+        let began = Date()
+        audio.stopCapture()
+        let stopTook = Date().timeIntervalSince(began)
+        await hold.value
+        say("release took \(stopTook)s, engine held for \(Date().timeIntervalSince(began))s more")
+        XCTAssertGreaterThan(stopTook, 0.09, "the engine was not busy, so this proves nothing")
+        try await press(audio)
+    }
+
     // MARK: - The bare engine, with its formats printed
 
     private func formats(_ engine: AVAudioEngine) -> String {

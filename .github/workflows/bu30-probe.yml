@@ -1,92 +1,84 @@
 name: BU-30 probe
-# Drives the real microphone path in the simulator, on iOS 27 where PTT crashes
-# and on iOS 26 as a control. A crashing case is a finding, not a CI fault, so
-# this is not part of `CI` and runs only for the branch investigating BU-30.
+# Drives the real microphone path in an iOS 27 simulator, against the pinned
+# library and against the same version with the proposed fix applied. A crashing
+# case is a finding, not a CI fault, so this is not part of `CI` and runs only
+# for the branch investigating BU-30.
 on:
   push:
     branches: [claude/modest-lovelace-n5m84c]
     paths:
       - .github/workflows/bu30-probe.yml
       - Tests/CurrawongTests/BU30TapProbeTests.swift
+      - scripts/bu30/**
       - Sources/**
       - project.yml
 
 permissions:
   contents: read
 
+env:
+  DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+
 jobs:
+  library:
+    name: Library tests with the fix
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          git clone -q --depth 1 -b v0.8.1 https://github.com/cpmpercussion/swift-hamvoip ../swift-hamvoip
+          cd ../swift-hamvoip
+          git apply "$GITHUB_WORKSPACE/scripts/bu30/clear-the-bus.patch"
+          set -o pipefail
+          swift test 2>&1 | grep -E "error:|failed|Executed|Compiling.*error|Build complete"
+
   probe:
-    name: ${{ matrix.name }}
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 45
+    name: ${{ matrix.library }}
+    runs-on: xcode-27
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - name: iOS 27.2
-            runner: xcode-27
-            xcode: /Applications/Xcode_27.2.app
-            os: '27.2'
-            flags: DEBUG BU30_PROBE BU30_SDK27
-          - name: iOS 26.5 (control)
-            runner: macos-26
-            xcode: /Applications/Xcode_26.5.app
-            os: '26.5'
-            flags: DEBUG BU30_PROBE
-    env:
-      DEVELOPER_DIR: ${{ matrix.xcode }}/Contents/Developer
+        library: [pinned, fixed]
     steps:
       - uses: actions/checkout@v4
-      - run: brew install xcodegen && xcodegen generate
-      - name: Audio devices before
-        run: system_profiler SPAudioDataType
-      # A simulator borrows the Mac's input device, and a runner may have none.
-      - name: Install a virtual audio device
+      - name: Apply the proposed fix
+        if: matrix.library == 'fixed'
         run: |
-          brew install --cask blackhole-2ch || true
-          sudo killall coreaudiod || true
-          sleep 5
-          system_profiler SPAudioDataType
-      - name: Boot a simulator
+          git clone -q --depth 1 -b v0.8.1 https://github.com/cpmpercussion/swift-hamvoip ../swift-hamvoip
+          git -C ../swift-hamvoip apply "$PWD/scripts/bu30/clear-the-bus.patch"
+          python3 - <<'PY'
+          s = open('project.yml').read()
+          old = '    url: https://github.com/cpmpercussion/swift-hamvoip\n    from: 0.8.1\n'
+          assert old in s
+          open('project.yml', 'w').write(s.replace(old, '    path: ../swift-hamvoip\n'))
+          PY
+      - run: brew install xcodegen && xcodegen generate
+      - name: Build and probe
         run: |
           udid=$(xcrun simctl list devices available -j | python3 -c "
           import json, sys
           for runtime, devices in json.load(sys.stdin)['devices'].items():
-              if runtime.endswith('iOS-' + '${{ matrix.os }}'.replace('.', '-')):
+              if runtime.endswith('iOS-27-2'):
                   for d in devices:
                       if d['name'] == 'iPhone 17':
                           print(d['udid']); sys.exit()
           ")
           test -n "$udid"
-          echo "UDID=$udid" >> "$GITHUB_ENV"
-          xcrun simctl boot "$udid"
-          xcrun simctl bootstatus "$udid"
-      - name: Build
-        run: |
+          xcrun simctl boot "$udid" &
           set -o pipefail
           xcodebuild build-for-testing -scheme Currawong -derivedDataPath DD \
-            -destination "id=$UDID" CODE_SIGNING_ALLOWED=NO \
-            SWIFT_ACTIVE_COMPILATION_CONDITIONS='${{ matrix.flags }}' | grep -E "error:|warning: .*[Tt]ap|BUILD|SUCCEEDED|FAILED"
-      - name: Probe
-        run: |
-          xcrun simctl install "$UDID" DD/Build/Products/Debug-iphonesimulator/Currawong.app
-          xcrun simctl privacy "$UDID" grant microphone au.charlesmartin.currawong
+            -destination "id=$udid" CODE_SIGNING_ALLOWED=NO \
+            SWIFT_ACTIVE_COMPILATION_CONDITIONS='DEBUG BU30_PROBE BU30_SDK27' \
+            | grep -E "error:|SUCCEEDED|FAILED"
+          wait
+          xcrun simctl bootstatus "$udid"
+          xcrun simctl install "$udid" DD/Build/Products/Debug-iphonesimulator/Currawong.app
+          xcrun simctl privacy "$udid" grant microphone au.charlesmartin.currawong
           xcodebuild test-without-building -scheme Currawong -derivedDataPath DD \
-            -destination "id=$UDID" -parallel-testing-enabled NO \
-            -only-testing:CurrawongTests/BU30TapProbeTests > probe.log 2>&1 || true
-          grep -E "BU30|Terminating app|reason:|required condition|avae|avfaudio|Test Case|error:|crash|Restarting|Executed" probe.log || tail -100 probe.log
-      - name: Simulator log
-        if: always()
-        run: |
-          xcrun simctl spawn "$UDID" log show --last 15m --style compact \
-            --predicate 'process == "Currawong" AND (eventMessage CONTAINS "avae" OR eventMessage CONTAINS "Terminating" OR eventMessage CONTAINS "required condition" OR eventMessage CONTAINS "tap" OR subsystem == "com.apple.avfaudio")' | tail -200 || true
-          for f in ~/Library/Logs/DiagnosticReports/Currawong*.ips; do
-            [ -f "$f" ] && echo "== $f" && head -c 6000 "$f"
-          done || true
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: probe-${{ matrix.os }}
-          path: |
-            probe.log
-            ~/Library/Logs/DiagnosticReports/*.ips
+            -destination "id=$udid" -parallel-testing-enabled NO \
+            -only-testing:CurrawongTests/BU30TapProbeTests \
+            -skip-testing:CurrawongTests/BU30TapProbeTests/testBareOldCallOnRunningEngine \
+            > probe.log 2>&1 || true
+          grep -E "BU30 |Terminating app|required condition|formats don|Test Case.*(passed|failed)|error:|Restarting|Executed" probe.log
