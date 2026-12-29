@@ -3142,3 +3142,49 @@ decodes is reported as malformed.
 **Still to do:** a review pass on the next build, and a report to
 `M17-Project/hostfiles`. Publishing an array there would repair the copies
 already installed.
+
+### BU-30 — pressing PTT on iPadOS 27 terminates the app 🔬 DIAGNOSED 2026-12-29, needs a library fix
+
+**Reported from TestFlight**, 1.0.1 (61), iPad mini (`iPad16,2`), iPadOS 27.2.1,
+on M17-CBR. The process aborted 3.9 s after launch.
+
+**What the crash log shows.** An uncaught Objective-C exception on the main
+thread:
+
+```
+AUGraphNodeBaseV3::CreateRecordingTap
+AVAudioEngineGraph::InstallTapOnNode
+-[AVAudioNode installTapOnBus:bufferSize:format:error:block:]
+Currawong (unsymbolicated)
+```
+
+This is the raise behind `BU-24` and `BU-25`, still reachable with RC-16 in
+place: `ci_scripts/Package.resolved` pins the library at 0.8.1. The app's own
+frames are unsymbolicated. That it was the key-down and not the `BU-22` warm-up
+is inferred from the report and from the thread: `applyTransmit()` calls
+`startCapture` on the main actor, and `warmUpInput()` is not isolated to it.
+
+**What it does not show** is the exception's reason, so which check failed is
+unknown. Two ways past RC-16's guard are visible in the library source, neither
+shown to be this one:
+
+* `CaptureTapInstaller.agrees` treats a hardware rate of 0 Hz as agreement, so
+  a node still reporting a usable rate goes on to `installTap`.
+* `AudioPipeline.stop()` marks capture ended even when it cannot get
+  `engineLock` within 0.1 s, leaving the tap on the bus. The next start does not
+  know to remove it, and a second tap on one bus raises.
+
+**What iOS 27 changes.** Apple deprecates `installTap(onBus:bufferSize:format:block:)`,
+the call the library makes, and adds
+`installAudioTap(onBus:bufferSize:format:tapProvider:) throws`. The old call has
+no way to report a failure except to raise.
+
+**The fix belongs in `swift-hamvoip`**, in `EngineInputTapHost.installTap`: use
+the throwing call where it is available, and close the two gaps above. A Swift
+error would reach `AudioPipelineIO.startCapture`, which rebuilds the engine and
+retries once, then alerts with the audio state. The app cannot do this itself,
+since the tap is installed inside `RadioCore`.
+
+**Still to do:** the library fix and a pin bump; the exception's reason, from
+the device console or a symbolicated Organizer report; then a PTT press on the
+same iPad.
