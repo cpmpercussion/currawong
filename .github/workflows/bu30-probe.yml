@@ -1,16 +1,9 @@
 name: BU-30 probe
-# Drives the real microphone path in an iOS 27 simulator, against the pinned
-# library and against its `task/rc-17` branch, which carries the fix. A crashing
-# case is a finding, not a CI fault, so this is not part of `CI` and runs only
-# for the branch investigating BU-30.
+# Temporary: checks the released library fix, and prints the refreshed pin.
 on:
   push:
     branches: [claude/modest-lovelace-n5m84c]
-    paths:
-      - .github/workflows/bu30-probe.yml
-      - Tests/CurrawongTests/BU30TapProbeTests.swift
-      - Sources/**
-      - project.yml
+    paths: [.github/workflows/bu30-probe.yml]
 
 permissions:
   contents: read
@@ -19,41 +12,34 @@ env:
   DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
 
 jobs:
-  library:
-    name: Library tests with the fix
+  resolved:
+    name: Package.resolved
     runs-on: xcode-27
-    timeout-minutes: 30
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-      - run: |
-          git clone -q --depth 1 -b task/rc-17 https://github.com/cpmpercussion/swift-hamvoip ../swift-hamvoip
-          cd ../swift-hamvoip
-          set -o pipefail
-          swift test 2>&1 | grep -E "error:|failed|Executed|Compiling.*error|Build complete"
+      - run: brew install xcodegen && make generate && make resolved PROVISIONING=
+      - run: echo "RESOLVED $(base64 < ci_scripts/Package.resolved | tr -d '\n')"
 
-  probe:
-    name: ${{ matrix.library }}
+  macos:
+    name: macOS tests
     runs-on: xcode-27
     timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        library: [pinned, fixed]
     steps:
       - uses: actions/checkout@v4
-      - name: Use the library's fix branch
-        if: matrix.library == 'fixed'
-        run: |
-          git clone -q --depth 1 -b task/rc-17 https://github.com/cpmpercussion/swift-hamvoip ../swift-hamvoip
-          python3 - <<'PY'
-          s = open('project.yml').read()
-          old = '    url: https://github.com/cpmpercussion/swift-hamvoip\n    from: 0.8.1\n'
-          assert old in s
-          open('project.yml', 'w').write(s.replace(old, '    path: ../swift-hamvoip\n'))
-          PY
-      - run: brew install xcodegen && xcodegen generate
-      - name: Build and probe
-        run: |
+      - run: brew install xcodegen && make generate
+      - run: |
+          set -o pipefail
+          make test-macos PROVISIONING= SIGNING=CODE_SIGNING_ALLOWED=NO 2>&1 | tee t.log | grep -E "error:|Executed|SUCCEEDED|FAILED|failed \("
+
+  ios:
+    name: iOS 27.2 tests and probe
+    runs-on: xcode-27
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install xcodegen && make generate
+      - run: |
           udid=$(xcrun simctl list devices available -j | python3 -c "
           import json, sys
           for runtime, devices in json.load(sys.stdin)['devices'].items():
@@ -75,7 +61,5 @@ jobs:
           xcrun simctl privacy "$udid" grant microphone au.charlesmartin.currawong
           xcodebuild test-without-building -scheme Currawong -derivedDataPath DD \
             -destination "id=$udid" -parallel-testing-enabled NO \
-            -only-testing:CurrawongTests/BU30TapProbeTests \
-            -skip-testing:CurrawongTests/BU30TapProbeTests/testBareOldCallOnRunningEngine \
-            > probe.log 2>&1 || true
-          grep -E "BU30 |Terminating app|required condition|formats don|Test Case.*(passed|failed)|error:|Restarting|Executed" probe.log
+            -skip-testing:CurrawongTests/BU30TapProbeTests/testBareOldCallOnRunningEngine 2>&1 \
+            | grep -E "BU30 .*(SURVIVED|release took)|required condition|Test Case.*failed|error:|Restarting|Executed|SUCCEEDED|FAILED"
