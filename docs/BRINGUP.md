@@ -3172,10 +3172,10 @@ second across a release, then presses again. Run by
 | Library | Press after a release that could not reach the engine |
 |---|---|
 | 0.8.1 | terminated, `AVAEGraphNode.mm:831`, as on the device |
-| 0.8.1 with `scripts/bu30/clear-the-bus.patch` | captures normally |
+| 0.8.1 with the bus cleared first | captures normally |
 
-The patch removes any tap from the bus just before installing one. The library's
-own tests pass with it.
+The fix is the library's RC-17, on its `task/rc-17` branch: the installer removes
+any tap from the bus before installing one.
 
 **What is not settled.** An ordinary connect and press does not crash in the
 simulator, on iOS 26.5 or 27.2, so what keeps the engine busy on a device is
@@ -3189,6 +3189,6 @@ that.
 shows it reporting this same refusal as a Swift error. That would turn any
 remaining cause into the app's rebuild-and-retry instead of a termination.
 
-**Still to do:** the library fix and a pin bump, then a press straight after
-connecting on both devices. The probe, its workflow and the patch are temporary
+**Still to do:** the library release carrying RC-17 and a pin bump, then a press straight after
+connecting on both devices. The probe and its workflow are temporary
 and go once that is confirmed.

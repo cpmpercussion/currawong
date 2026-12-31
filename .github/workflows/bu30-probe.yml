@@ -1,6 +1,6 @@
 name: BU-30 probe
 # Drives the real microphone path in an iOS 27 simulator, against the pinned
-# library and against the same version with the proposed fix applied. A crashing
+# library and against its `task/rc-17` branch, which carries the fix. A crashing
 # case is a finding, not a CI fault, so this is not part of `CI` and runs only
 # for the branch investigating BU-30.
 on:
@@ -9,7 +9,6 @@ on:
     paths:
       - .github/workflows/bu30-probe.yml
       - Tests/CurrawongTests/BU30TapProbeTests.swift
-      - scripts/bu30/**
       - Sources/**
       - project.yml
 
@@ -27,9 +26,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: |
-          git clone -q --depth 1 -b v0.8.1 https://github.com/cpmpercussion/swift-hamvoip ../swift-hamvoip
+          git clone -q --depth 1 -b task/rc-17 https://github.com/cpmpercussion/swift-hamvoip ../swift-hamvoip
           cd ../swift-hamvoip
-          git apply "$GITHUB_WORKSPACE/scripts/bu30/clear-the-bus.patch"
           set -o pipefail
           swift test 2>&1 | grep -E "error:|failed|Executed|Compiling.*error|Build complete"
 
@@ -43,11 +41,10 @@ jobs:
         library: [pinned, fixed]
     steps:
       - uses: actions/checkout@v4
-      - name: Apply the proposed fix
+      - name: Use the library's fix branch
         if: matrix.library == 'fixed'
         run: |
-          git clone -q --depth 1 -b v0.8.1 https://github.com/cpmpercussion/swift-hamvoip ../swift-hamvoip
-          git -C ../swift-hamvoip apply "$PWD/scripts/bu30/clear-the-bus.patch"
+          git clone -q --depth 1 -b task/rc-17 https://github.com/cpmpercussion/swift-hamvoip ../swift-hamvoip
           python3 - <<'PY'
           s = open('project.yml').read()
           old = '    url: https://github.com/cpmpercussion/swift-hamvoip\n    from: 0.8.1\n'
