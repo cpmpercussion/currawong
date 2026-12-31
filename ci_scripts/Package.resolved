@@ -15,8 +15,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/cpmpercussion/swift-hamvoip",
       "state" : {
-        "revision" : "260a505e4eeac7ec1c2d9f457c0c3d60215ecee1",
-        "version" : "0.8.1"
+        "revision" : "e4470e00fc58ef8debdb4469e9a10d3e133d8862",
+        "version" : "0.8.2"
       }
     },
     {
