@@ -210,18 +210,11 @@ Check the M17-CBR dashboard around the time you submit, so module A is quiet. Ch
 Currawong connects an iPhone, iPad or Mac to an amateur radio node or reflector: AllStarLink, EchoLink or M17. You need your own licence and callsign to transmit, and credentials for whichever network you use.
 ```
 
-### What to Test (636 / 4000)
+### What to Test
 
-```text
-Give your callsign, add a channel (pick the network, then a reflector, a station or a node), connect, and hold the PTT button. Check that the status panel agrees with what you actually hear, and tell me when it does not.
-
-The most useful thing you can report is a transmission that did not stop when you let go. The transmit watchdog will end it, but it should never have to.
-
-Known and not worth reporting:
-• The on-screen button is the only way to transmit. There is no Bluetooth or headset button.
-• A Bluetooth headset used for audio may stop carrying it after keying.
-• The first transmit after a pause takes about a second to key.
-```
+The text is [`TestFlight/WhatToTest.en-US.txt`](../TestFlight/WhatToTest.en-US.txt),
+and only there. Xcode Cloud attaches it to every build it sends to TestFlight,
+so edit the file rather than App Store Connect. The limit is 4000 characters.
 
 ### Feedback email
 

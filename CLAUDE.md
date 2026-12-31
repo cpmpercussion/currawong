@@ -82,6 +82,15 @@ make generate && make build && make test
 Both must be green before you open a PR. One task per branch (`task/app-2`),
 one PR per task.
 
+## TestFlight
+
+Every merge to `main` is archived by Xcode Cloud for iOS and macOS. Who receives
+the builds is set in App Store Connect and cannot be changed from here (`APP-25`).
+
+`TestFlight/WhatToTest.en-US.txt` is what testers read with each build. **When a
+PR changes what a tester should try, or fixes or adds a known fault, update it in
+the same PR.** Keep it plain text, under 4000 characters.
+
 ## Comments
 
 Comments describe the code as it is now: what it does, and why it has to be

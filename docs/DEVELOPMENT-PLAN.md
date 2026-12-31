@@ -1282,7 +1282,7 @@ Q2L attached, and the two verifications above are recorded rather than assumed.
 want to get to the point where I can setup the testflight entry in appstore
 connect in case someone wants to see a beta."*
 
-**The plumbing works**: a `v*` tag builds in Xcode Cloud and the iOS and macOS
+**The plumbing works**: a merge to `main` builds in Xcode Cloud and the iOS and macOS
 builds upload and are accepted (2026-09-04). Deliberately scoped as the
 plumbing only — the question was whether an archive can be built, uploaded and
 installed at all, not whether the app is finished. Brought up to date
@@ -1409,7 +1409,9 @@ CallKit's semantics and regional restrictions are wrong for it.
 
 #### Item 7 — the beta brief
 
-Short, because `BRINGUP.md` says what is honest. Something close to:
+The text testers see is `TestFlight/WhatToTest.en-US.txt` and the Beta App
+Description in `docs/APP-STORE.md`; this is the draft they came from. Short,
+because `BRINGUP.md` says what is honest:
 
 > Currawong connects an iPhone, iPad or Mac to an amateur-radio node or
 > reflector — AllStarLink, EchoLink or M17. **You need your own licence and
@@ -1429,7 +1431,7 @@ into a repeater is the failure this app is built to prevent, so a stuck transmit
 is the highest-value thing a tester can report. The watchdog (`SF-1`) will
 end it; that it *had* to is the bug.
 
-**The route: Xcode Cloud, triggered by a release tag.** Chosen 2026-08-23 over
+**The route: Xcode Cloud.** Chosen 2026-08-23 over
 the `xcrun altool` path this task first assumed, so that signing is Apple's
 problem rather than a set of certificates in CI secrets.
 
@@ -1460,8 +1462,19 @@ setup wizard reads the scheme list off disk. Run `make generate` first. What
 the wizard stores is only the project and scheme names, both of which the
 post-clone script reproduces. The scheme is `Currawong`; both it and
 `CurrawongOnAir` are generated into `xcshareddata`, so item 3 above is settled
-by *selecting* the right one. The start condition is a tag change matching
-`v*` — a GitHub release creates the tag, which fires the build.
+by *selecting* the right one.
+
+**Every merge to `main` builds**, documentation-only ones included: the
+`Build releases` workflow's iOS and macOS archives appear as `xcode-cloud`
+checks on the merge commit. The start conditions live in App Store Connect, so
+those checks are what a session without access to it can read.
+
+**Who receives a build is also set there, not here.** The workflow needs one
+*TestFlight Internal Testing* post-action per platform, each naming the
+internal group. Nothing in this repository can add or confirm them. What the
+repository does supply is the notes: Xcode Cloud reads
+`TestFlight/WhatToTest.<locale>.txt`, from a `TestFlight` directory beside the
+`.xcodeproj`, and attaches it to the build as *What to Test*.
 
 **Two things this route does not cover:**
 

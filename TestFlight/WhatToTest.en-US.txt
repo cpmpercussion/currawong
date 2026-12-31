@@ -1,0 +1,8 @@
+Give your callsign, add a channel (pick the network, then a reflector, a station or a node), connect, and hold the PTT button. Check that the status panel agrees with what you actually hear, and tell me when it does not.
+
+The most useful thing you can report is a transmission that did not stop when you let go. The transmit watchdog will end it, but it should never have to.
+
+Known and not worth reporting:
+• The on-screen button is the only way to transmit. There is no Bluetooth or headset button.
+• A Bluetooth headset used for audio may stop carrying it after keying.
+• The first transmit after a pause takes about a second to key.
