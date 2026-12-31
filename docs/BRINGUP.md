@@ -3143,7 +3143,7 @@ decodes is reported as malformed.
 `M17-Project/hostfiles`. Publishing an array there would repair the copies
 already installed.
 
-### BU-30 — pressing PTT on iOS 27 terminates the app 🔬 LIKELY CAUSE FOUND 2026-12-29, needs a library release
+### BU-30 — pressing PTT on iOS 27 terminates the app ✅ FIXED 2026-12-31, not yet confirmed on a device
 
 **Reported from TestFlight**, 1.0.1 (61), on an iPhone and an iPad mini
 (`iPad16,2`, iPadOS 27.2.1), on M17-CBR. It crashed on every press until audio
@@ -3165,17 +3165,18 @@ marks capture ended, then waits at most 0.1 s for the engine. If the engine is
 busy for longer, the tap stays on the bus with nothing recording it, and the next
 `startCapture` installs a second one.
 
-**Reproduced by forcing it.** `BU30TapProbeTests` holds the engine for about a
-second across a release, then presses again. Run by
-`.github/workflows/bu30-probe.yml` on an iOS 27.2 simulator:
+**Reproduced by forcing it.** A temporary probe drove the real audio path on an
+iOS 27.2 simulator, on GitHub's `xcode-27` runner. It held the engine busy across
+a release, by handing it a very long block of received audio, then pressed again.
+The probe is no longer in the tree; `git log -S BU30TapProbeTests` finds it.
 
 | Library | Press after a release that could not reach the engine |
 |---|---|
 | 0.8.1 | terminated, `AVAEGraphNode.mm:831`, as on the device |
 | 0.8.1 with the bus cleared first | captures normally |
 
-The fix is the library's RC-17, on its `task/rc-17` branch: the installer removes
-any tap from the bus before installing one.
+**The fix** is the library's RC-17, released as v0.8.2 and pinned here: the
+installer removes any tap from the bus before installing one. No app code changed.
 
 **What is not settled.** An ordinary connect and press does not crash in the
 simulator, on iOS 26.5 or 27.2, so what keeps the engine busy on a device is
@@ -3189,6 +3190,5 @@ that.
 shows it reporting this same refusal as a Swift error. That would turn any
 remaining cause into the app's rebuild-and-retry instead of a termination.
 
-**Still to do:** the library release carrying RC-17 and a pin bump, then a press straight after
-connecting on both devices. The probe and its workflow are temporary
-and go once that is confirmed.
+**Still to do:** a TestFlight build carrying v0.8.2, and a press straight after
+connecting, before any audio is heard, on the iPhone and the iPad mini.
