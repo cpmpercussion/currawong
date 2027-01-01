@@ -3242,7 +3242,7 @@ rest of the budget to finish. A condition that never arrives still fails.
 **Not explained:** why the runner stalls. Only this test and its neighbours have
 been caught by it, always on the iOS simulator.
 
-### BU-32 — leaving a channel that is still connecting raises "Could not connect" ✅ FIXED 2027-01-01, not yet confirmed on a device
+### BU-32 — leaving a channel that is still connecting raises "Could not connect" 🔧 OPEN — fixed in code 2027-01-01, not yet tried on a device
 
 **Reported by the maintainer, 2027-01-01**, going from one AllStarLink node to
 another before the first had connected. The alert read "The call was ended while

@@ -321,6 +321,48 @@ final class RadioSessionChannelTests: XCTestCase {
         XCTAssertEqual(harness.closedLinks.value, 1, "the new call's link must stay open")
     }
 
+    /// A warm-up ends by closing the microphone. The next call must not get as
+    /// far as its own warm-up, or a link, while an abandoned one is running, or
+    /// that close could land on an over.
+    func testTheNextCallWaitsForAnAbandonedWarmUp() async {
+        let harness = SessionHarness(
+            settings: nil, channels: [allStar, other], selectedID: allStar.id)
+        let (dialling, hungUp) = holdTheFirstCall(in: harness)
+        let warmUps = SessionHarness.Counter()
+        let warmed = SessionHarness.Counter()
+        harness.audio.onWarmUpInput = {
+            warmUps.bump()
+            await Self.wait(for: warmed)
+        }
+        harness.client.duringDisconnect = { [client = harness.client] in
+            client.connectError = nil
+            client.duringConnect = nil
+            hungUp.bump()
+        }
+
+        let first = Task { await harness.session.connect() }
+        await waitUntil("the first call to be dialling") {
+            dialling.value == 1 && warmUps.value == 1
+        }
+        _ = await harness.session.switchChannel(to: other.id)
+        let second = Task { await harness.session.connect() }
+        await waitUntil("the second connect to start") {
+            harness.session.connection == .connecting
+        }
+        // Long enough for it to get further, if nothing were holding it.
+        try? await Task.sleep(nanoseconds: 100_000_000)
+
+        XCTAssertEqual(warmUps.value, 1, "the second warm-up must not overlap the first")
+        XCTAssertEqual(harness.linksMade, 1, "nor the second call be placed during it")
+
+        warmed.bump()
+        await first.value
+        await second.value
+        XCTAssertEqual(warmUps.value, 2)
+        XCTAssertEqual(harness.linksMade, 2)
+        XCTAssertEqual(harness.session.connection, .connected)
+    }
+
     /// Cancelled before there is a link to hang up, the connect must stop
     /// rather than place the call once the wait it was in is over.
     func testCancellingBeforeTheCallIsPlacedPlacesNoCall() async {
