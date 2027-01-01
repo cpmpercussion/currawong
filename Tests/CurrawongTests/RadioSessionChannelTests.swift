@@ -256,6 +256,116 @@ final class RadioSessionChannelTests: XCTestCase {
         XCTAssertEqual(harness.linksMade, 2)
     }
 
+    // MARK: - BU-32, leaving a call that is still being set up
+
+    /// Hanging up makes the call being set up fail. The operator asked for
+    /// that, so there is nothing to report, and the new channel connects.
+    func testSwitchingWhileStillConnectingIsSilentAndConnects() async {
+        let harness = SessionHarness(
+            settings: nil, channels: [allStar, other], selectedID: allStar.id)
+        let (dialling, hungUp) = holdTheFirstCall(in: harness)
+        // Gives the abandoned call time to fail before the hang-up finishes.
+        harness.client.duringDisconnect = { [client = harness.client] in
+            client.connectError = nil
+            client.duringConnect = nil
+            hungUp.bump()
+            try? await Task.sleep(nanoseconds: 50_000_000)
+        }
+
+        let first = Task { await harness.session.connect() }
+        await waitUntil("the first call to be dialling") { dialling.value == 1 }
+
+        let shouldDial = await harness.session.switchChannel(to: other.id)
+        XCTAssertTrue(shouldDial, "a call was being set up, so one is placed to the new channel")
+        await harness.session.connect()
+        await first.value
+
+        XCTAssertNil(harness.session.alert, "hanging up to change channel is not a failed call")
+        XCTAssertEqual(harness.session.connection, .connected)
+        XCTAssertEqual(harness.session.lastConnectedChannel?.id, other.id)
+        XCTAssertEqual(harness.linksMade, 2)
+        XCTAssertEqual(harness.closedLinks.value, 1, "only the abandoned link is closed")
+    }
+
+    /// The same, with the abandoned `connect()` still waiting on its input
+    /// warm-up when the next one starts. It must not tear down the new link.
+    func testAnAbandonedConnectDoesNotTearDownTheNextCall() async {
+        let harness = SessionHarness(
+            settings: nil, channels: [allStar, other], selectedID: allStar.id)
+        let (dialling, hungUp) = holdTheFirstCall(in: harness)
+        let warmUps = SessionHarness.Counter()
+        harness.audio.onWarmUpInput = {
+            warmUps.bump()
+            if warmUps.value == 1 { try? await Task.sleep(nanoseconds: 300_000_000) }
+        }
+        harness.client.duringDisconnect = { [client = harness.client] in
+            client.connectError = nil
+            // Long enough for the first warm-up to end during this call's setup.
+            client.duringConnect = { try? await Task.sleep(nanoseconds: 600_000_000) }
+            hungUp.bump()
+        }
+
+        let first = Task { await harness.session.connect() }
+        await waitUntil("the first call to be dialling") {
+            dialling.value == 1 && warmUps.value == 1
+        }
+
+        let shouldDial = await harness.session.switchChannel(to: other.id)
+        XCTAssertTrue(shouldDial)
+        await harness.session.connect()
+        await first.value
+
+        XCTAssertNil(harness.session.alert)
+        XCTAssertEqual(harness.session.connection, .connected)
+        XCTAssertEqual(harness.linksMade, 2)
+        XCTAssertEqual(harness.closedLinks.value, 1, "the new call's link must stay open")
+    }
+
+    /// Cancelled before there is a link to hang up, the connect must stop
+    /// rather than place the call once the wait it was in is over.
+    func testCancellingBeforeTheCallIsPlacedPlacesNoCall() async {
+        let harness = SessionHarness(
+            settings: nil, channels: [allStar], selectedID: allStar.id)
+        let asked = SessionHarness.Counter()
+        let answered = SessionHarness.Counter()
+        harness.audio.onRequestPermission = {
+            asked.bump()
+            await Self.wait(for: answered)
+        }
+
+        let connecting = Task { await harness.session.connect() }
+        await waitUntil("the permission request") { asked.value == 1 }
+        await harness.session.disconnect()
+        answered.bump()
+        await connecting.value
+
+        XCTAssertEqual(harness.session.connection, .disconnected)
+        XCTAssertEqual(harness.linksMade, 0)
+        XCTAssertNil(harness.session.alert)
+    }
+
+    /// Makes the next call hang while it is set up, then fail once `hungUp` is
+    /// bumped, as a client's `connect` does when it is disconnected.
+    private func holdTheFirstCall(in harness: SessionHarness)
+        -> (dialling: SessionHarness.Counter, hungUp: SessionHarness.Counter)
+    {
+        let dialling = SessionHarness.Counter()
+        let hungUp = SessionHarness.Counter()
+        harness.client.connectError = SessionHarness.ConnectFailed()
+        harness.client.duringConnect = {
+            dialling.bump()
+            await Self.wait(for: hungUp)
+        }
+        return (dialling, hungUp)
+    }
+
+    /// Bounded, so a broken test fails rather than hanging the suite.
+    private nonisolated static func wait(for counter: SessionHarness.Counter) async {
+        for _ in 0..<20_000 where counter.value == 0 {
+            try? await Task.sleep(nanoseconds: 1_000_000)
+        }
+    }
+
     func testSelectingAnUnknownChannelChangesNothing() {
         let harness = SessionHarness(settings: nil, channels: [allStar], selectedID: allStar.id)
 
