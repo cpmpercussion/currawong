@@ -3143,7 +3143,7 @@ decodes is reported as malformed.
 `M17-Project/hostfiles`. Publishing an array there would repair the copies
 already installed.
 
-### BU-30 — pressing PTT on iOS 27 terminates the app ✅ FIXED 2026-12-31, not yet confirmed on a device
+### BU-30 — pressing PTT on iOS 27 terminates the app ✅ FIXED 2026-12-31, confirmed on TestFlight 2027-01-01
 
 **Reported from TestFlight**, 1.0.1 (61), on an iPhone and an iPad mini
 (`iPad16,2`, iPadOS 27.2.1), on M17-CBR. It crashed on every press until audio
@@ -3190,5 +3190,7 @@ that.
 shows it reporting this same refusal as a Swift error. That would turn any
 remaining cause into the app's rebuild-and-retry instead of a termination.
 
-**Still to do:** a TestFlight build carrying v0.8.2, and a press straight after
-connecting, before any audio is heard, on the iPhone and the iPad mini.
+**Confirmed 2027-01-01** by the operator, who reports PTT working on TestFlight.
+The report does not give the build number, which devices were used, or whether the
+press came before any audio was heard. If it crashes again, start from "What is not
+settled" above.
