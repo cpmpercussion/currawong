@@ -2490,3 +2490,24 @@ the App Review notes rely on. The data is CC BY 4.0 and the pane already carries
 the credit.
 
 **Still to do:** see it on an iPad in Airplane Mode.
+
+### APP-52 — the work can be done from cloud sessions
+**Prompted by:** the move to doing most of the work in Claude cloud sessions,
+which run on Linux and cannot build the app.
+
+**Delivered.**
+- The iOS tests run on every pull request, on iOS 18 and iOS 27, beside the
+  macOS job. `BU-20` records what skipping them cost: a green PR and a red
+  `main`. It matters more now that each merge goes to testers (`APP-25`).
+- CI builds the versions in `ci_scripts/Package.resolved`, as Xcode Cloud does,
+  and fails if that file does not satisfy `project.yml`.
+- The `CI` workflow takes a `library_ref`, to try the app against a library
+  branch before it is released.
+- `scripts/bump-library.py` moves the app to a library release without Xcode.
+- `AudioLevelTests` no longer reads the real clock. A stalled runner let the
+  meter decay between two lines and failed the nightly run of 2026-12-31.
+
+**Still to do:** make the CI jobs required checks on `main`, in GitHub's
+settings. `testReplyAudioArrivingDuringTheLingerDefersTheHandback` still fails
+when a runner stalls for longer than its 20 s budget (`BU-20`, part 3), so that
+wants settling first.

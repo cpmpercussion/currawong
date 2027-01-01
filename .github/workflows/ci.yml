@@ -6,10 +6,32 @@ on:
   push:
     branches: [main]
   pull_request:
-  # The nightly full run — see the note on the iOS Simulator step.
+  # The same jobs on an unchanged `main`, so a fault that shows up one run in
+  # many, or that arrives with a new runner image, is not found on a PR.
   schedule:
     - cron: '0 16 * * *'  # 02:00 AEST
   workflow_dispatch:
+    inputs:
+      library_ref:
+        description: 'swift-hamvoip branch to build against instead of the pinned release'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+# A new push to a pull request makes the run before it worthless. Runs on `main`
+# always finish.
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # Empty except on a manual run. `scripts/ci-prepare.sh` reads it.
+  LIBRARY_REF: ${{ inputs.library_ref }}
+  # Build exactly what `ci_scripts/Package.resolved` names, as Xcode Cloud does,
+  # and fail if it no longer satisfies `project.yml`.
+  PACKAGE_FLAGS: ${{ !inputs.library_ref && '-onlyUsePackageVersionsFromResolvedFile' || '' }}
 
 jobs:
   spdx:
@@ -31,21 +53,12 @@ jobs:
   build-and-test:
     name: Build and test
     runs-on: macos-15
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install xcodegen
-        run: brew install xcodegen
-
-      # A cache-and-build pair for Codec2.xcframework stood here until APP-31,
-      # costing about four minutes on a cache miss. The app embeds no framework
-      # now — Codec 2 3200 (FR-2.4) comes from the library as
-      # `M17Kit.WeebillVoiceCodec`, in Swift over SPM. See docs/CODEC2.md.
-
-      # Resolves swift-hamvoip from its tag over the network; no sibling
-      # checkout is involved since the dependency became versioned.
       - name: Generate the project
-        run: xcodegen generate
+        run: scripts/ci-prepare.sh
 
       # CODE_SIGNING_ALLOWED=NO so CI needs no signing identity and no team.
       # DEVELOPMENT_TEAM in project.yml is for local device builds only.
@@ -54,28 +67,7 @@ jobs:
           xcodebuild build \
             -scheme Currawong \
             -destination 'generic/platform=iOS' \
-            CODE_SIGNING_ALLOWED=NO
-
-      # **Not on pull requests**, where it was 447s of a 634s run — 71% of the
-      # wall clock a task waits on. It is also the *cheapest* step to move,
-      # because it covers less than the macOS run does: `Tests/` has one
-      # platform gate in 41 files, `#if os(macOS)` in
-      # `ChannelListContextMenuTests`, and no `#if os(iOS)` anywhere. So the
-      # simulator executes the same test code as macOS, minus the macOS-only
-      # test, at four times the cost. The iOS-only source that does exist is
-      # mostly view modifiers, which is compile risk — and `Build (iOS)` above
-      # catches that in 61s. No test references `ActivityKitPresenter`, and
-      # `AudioIO` is reached through `Fakes.swift`.
-      #
-      # It still runs on every merge to `main`, nightly, and on demand, so an
-      # iOS-only runtime regression is caught within a day and cannot reach a
-      # release. What it no longer does is gate each PR.
-      - name: Test (iOS Simulator)
-        if: github.event_name != 'pull_request'
-        run: |
-          xcodebuild test \
-            -scheme Currawong \
-            -destination 'platform=iOS Simulator,name=iPhone 16' \
+            $PACKAGE_FLAGS \
             CODE_SIGNING_ALLOWED=NO
 
       - name: Test (macOS)
@@ -83,4 +75,42 @@ jobs:
           xcodebuild test \
             -scheme Currawong \
             -destination 'platform=macOS' \
+            $PACKAGE_FLAGS \
+            CODE_SIGNING_ALLOWED=NO
+
+  # Beside the macOS job rather than after it, so a pull request waits for the
+  # slowest job and not for the sum. These must run on pull requests: Xcode
+  # Cloud sends every merge to testers without waiting for this workflow.
+  ios-tests:
+    name: Test (${{ matrix.name }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: iOS 18
+            runner: macos-15
+            xcode: /Applications/Xcode_16.4.app
+            destination: platform=iOS Simulator,OS=18.5,name=iPhone 16
+          - name: iOS 27
+            runner: xcode-27
+            xcode: /Applications/Xcode_27.2.app
+            destination: platform=iOS Simulator,OS=27.2,name=iPhone 17
+    env:
+      DEVELOPER_DIR: ${{ matrix.xcode }}/Contents/Developer
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Generate the project
+        run: scripts/ci-prepare.sh
+
+      - name: Test
+        env:
+          DESTINATION: ${{ matrix.destination }}
+        run: |
+          xcodebuild test \
+            -scheme Currawong \
+            -destination "$DESTINATION" \
+            $PACKAGE_FLAGS \
             CODE_SIGNING_ALLOWED=NO

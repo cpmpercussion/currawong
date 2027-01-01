@@ -13,8 +13,9 @@ repo as much as that one, and
 `../swift-hamvoip/docs/DESIGN-REQUIREMENTS.md`, the only source of requirement
 IDs (`FR-*`, `SF-*`, `PD-*`, `PT-*`, `OQ-*`, `NG-*`). Do not restate a
 requirement here; cite it.
-Read the library repo; **never write to it.** It is a separate repo with its own
-history and its own agents.
+**A change to the library is a separate task and pull request in that repo**,
+under its own `CLAUDE.md`, and reaches the app only as a release. Never mix the
+two in one change. See "Library changes" below.
 
 ## Decisions already made — do not revisit
 
@@ -79,8 +80,34 @@ to prevent.
 make generate && make build && make test
 ```
 
-Both must be green before you open a PR. One task per branch (`task/app-2`),
-one PR per task.
+Both must be green before you open a PR, if you are on a Mac. One task per branch
+(`task/app-2`, or the branch a cloud session was given), one PR per task.
+
+### From a cloud session
+
+A cloud session runs on Linux: no Xcode, no simulator, and no way to compile this
+app. CI on GitHub's Macs does that instead.
+
+- **Open the PR as a draft and let CI compile and test it.** Mark it ready when
+  every job is green. Say that CI ran the tests; never say that you did.
+- **To see a failure**, read the job's log through the GitHub API. To run the
+  tests without a PR, start the `CI` workflow on your branch.
+- **To read the library**, attach or clone `cpmpercussion/swift-hamvoip` beside
+  this repo, so that the `../swift-hamvoip` paths here resolve.
+- **Nothing a session can run proves audio, Bluetooth, the lock screen or a real
+  node.** Put what needs trying in the PR and in `TestFlight/WhatToTest.en-US.txt`,
+  and leave the fault open in `docs/BRINGUP.md` until it has been tried.
+- **The maintainer merges.** A merge to `main` goes straight to testers.
+
+### Library changes
+
+1. Make the change in `swift-hamvoip`, in its own PR.
+2. Before it is released, run this repo's `CI` workflow with `library_ref` set to
+   the library branch. That builds and tests the app against it.
+3. The library releases a new version, following "Releasing" in its `CLAUDE.md`.
+4. Here, run `scripts/bump-library.py X.Y.Z` and correct the version comment in
+   `project.yml`. It updates `ci_scripts/Package.resolved`, which is the version
+   CI and Xcode Cloud build. On a Mac, `make resolved` refreshes that file too.
 
 ## TestFlight
 
