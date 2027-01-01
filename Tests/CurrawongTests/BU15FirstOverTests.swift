@@ -82,17 +82,15 @@ final class BU15FirstOverTests: XCTestCase {
     private static func waitUntilHandled(
         _ n: Int, by session: RadioSession, file: StaticString, line: UInt
     ) async {
-        // The same twenty seconds `waitUntil` allows, and for the same
-        // reason: the budget has to cover a CI runner that stops scheduling
-        // work, not just one that is busy. See the note there.
-        let deadline = Date().addingTimeInterval(20)
-        while Date() < deadline {
+        // The same budget as `waitUntil`, for the same reason. See the note there.
+        var budget = WaitBudget(20)
+        while budget.hasTimeLeft() {
             if await MainActor.run(body: { session.routeSignalsDuringPreparation }) >= n {
                 return
             }
             try? await Task.sleep(nanoseconds: 1_000_000)
         }
-        // Asked once more past the deadline, as `waitUntil` does (`BU-26`).
+        // Asked once more with the budget spent, as `waitUntil` does (`BU-26`).
         if await MainActor.run(body: { session.routeSignalsDuringPreparation }) >= n {
             return
         }

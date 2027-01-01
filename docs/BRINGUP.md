@@ -3216,3 +3216,28 @@ remaining cause into the app's rebuild-and-retry instead of a termination.
 iPhone and the iPad. The iPad was checked after being asked to press straight
 after connecting, before any audio; neither report states the timing or the build
 number. If it crashes again, start from "What is not settled" above.
+
+### BU-31 — a stalled runner uses up a test's whole timeout ✅ FIXED 2027-01-01
+
+`testReplyAudioArrivingDuringTheLingerDefersTheHandback` failed four nightly runs
+between October and December 2026 (38466860425, 47166033553, 49075390247,
+50379879675), each time with `timed out waiting for: route handed back`.
+
+**The product was right, and the test stopped too early.** In each log the
+hand-back completes within moments of the test giving up. The test took 21 to 33
+seconds against a budget of 20, and the longer ones are past what a loop polling
+every millisecond could take. The process was not being scheduled, and that
+stopped the poll and the work it was waiting for together. When it resumed, the
+poll ran first, found its deadline gone and failed.
+
+`BU-20` raised the timeout and `BU-26` read the condition once more at the end.
+Neither helps here: the clock runs through the stall, and the condition does not
+hold yet when it ends.
+
+**Fix:** `WaitBudget`, used by `waitUntil` and `BU15FirstOverTests`, counts any
+one poll as at most 0.25 s, so a stall costs almost nothing and the work gets the
+rest of the budget to finish. A condition that never arrives still fails.
+`WaitUntilTests` covers both.
+
+**Not explained:** why the runner stalls. Only this test and its neighbours have
+been caught by it, always on the iOS simulator.

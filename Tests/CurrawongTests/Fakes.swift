@@ -1128,39 +1128,16 @@ final class SessionHarness {
 /// `Task.yield()`s an `AsyncStream` hand-off takes. Fails the test on timeout
 /// rather than hanging the suite.
 ///
-/// ## Why the default is 20 seconds and not 5
+/// ## What the timeout measures
 ///
-/// Because a CI runner can stop scheduling detached work for **fourteen
-/// seconds**, and did. Measured on `main`, run 32959937776, in
-/// `testReplyAudioArrivingDuringTheLingerDefersTheHandback`: the test's own
-/// escalation logged at t=17.812, and the hand-back that follows one linger —
-/// with the linger injected, so the wait was for a `Task.detached` to be
-/// scheduled at all, not for a timer — logged at t=32.060. The test had given
-/// up 9 seconds earlier. The work was not stuck; it was not run.
+/// Time in which this process was running, not time on the clock. A CI runner
+/// can stop scheduling the whole process for longer than any sensible timeout,
+/// and the work being waited for is stopped with it, so it still needs time to
+/// run once the stall ends. ``WaitBudget`` counts a stall as one slow poll. See
+/// `BU-31`.
 ///
-/// The host is an app whose launch alone took 7 seconds on that runner, so the
-/// process is doing real audio-session work on a machine with few cores, and
-/// blocking calls on the cooperative pool starve everything scheduled on it.
-/// See `BU-20`.
-///
-/// **A longer timeout costs a passing test nothing** — every predicate here is
-/// polled, so a wait returns as soon as it holds — and costs a failing test
-/// fifteen more seconds before it says so. That is the right way round: a
-/// five-second budget was reporting a scheduling stall as a product fault, and
-/// the diagnosis of a red `main` is worth more than the seconds.
-///
-/// ## Why the predicate is read once more after the deadline
-///
-/// Because no timeout survives a stall longer than itself, and **twenty-two
-/// seconds** has been measured too: `main`, run 35844629340,
-/// `testEscalationGivesUpAfterTheBound`. The controller logged its second
-/// rebuild at t=60.391 and made the disconnect it was waiting for in the same
-/// synchronous step; the main actor next ran at t=82.354. The poll's sleep came
-/// back past the deadline, the loop ended without looking, and a condition that
-/// had held for twenty-two seconds was reported as never arriving. A stall is
-/// still a stall, but it is not this test's business — the question is whether
-/// the condition holds, so it is asked one last time before failing. See
-/// `BU-26`.
+/// The predicate is read once more after the budget is spent, because the last
+/// sleep may have been when the condition came to hold (`BU-26`).
 @MainActor
 func waitUntil(
     _ description: String,
@@ -1169,11 +1146,33 @@ func waitUntil(
     line: UInt = #line,
     _ predicate: @MainActor () -> Bool
 ) async {
-    let deadline = Date().addingTimeInterval(timeout)
-    while Date() < deadline {
+    var budget = WaitBudget(timeout)
+    while budget.hasTimeLeft() {
         if predicate() { return }
         try? await Task.sleep(nanoseconds: 1_000_000)
     }
     if predicate() { return }
     XCTFail("timed out waiting for: \(description)", file: file, line: line)
+}
+
+/// A timeout for a polling loop, spent only while the loop is being scheduled.
+struct WaitBudget {
+    /// The most one poll can spend. A poll sleeps for a millisecond, so one that
+    /// takes longer than this was held up by the machine.
+    private static let longestPoll: TimeInterval = 0.25
+
+    private var remaining: TimeInterval
+    private var lastPoll = ProcessInfo.processInfo.systemUptime
+
+    init(_ timeout: TimeInterval) {
+        remaining = timeout
+    }
+
+    /// Spends the time since the last call, and says whether any is left.
+    mutating func hasTimeLeft() -> Bool {
+        let now = ProcessInfo.processInfo.systemUptime
+        remaining -= min(now - lastPoll, Self.longestPoll)
+        lastPoll = now
+        return remaining > 0
+    }
 }
