@@ -478,8 +478,8 @@ final class RadioSession: ObservableObject {
 
     /// Which link is current, counted up each time one is torn down. A link's
     /// events are delivered through tasks that can run after it has gone and
-    /// the next call has started; a loss is acted on only if it carries the
-    /// current number, so the old link's hang-up cannot end the new call.
+    /// the next call has started; an event is acted on only if its link's number
+    /// is the current one, so the old link's hang-up cannot end the new call.
     private var linkGeneration = 0
 
     /// Whether ``connect(proxy:)`` is waiting on the link's own `connect`. A
@@ -1569,7 +1569,10 @@ final class RadioSession: ObservableObject {
         let generation = linkGeneration
         eventTask = Task { @MainActor [weak self] in
             for await event in events {
-                self?.handle(event)
+                // Cancelling this task does not recall an event already on its
+                // way, and by now the next call may have started.
+                guard let self, self.linkGeneration == generation else { return }
+                self.handle(event)
             }
             await self?.linkStreamEnded(generation: generation)
         }
