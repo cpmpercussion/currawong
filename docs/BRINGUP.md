@@ -3036,7 +3036,7 @@ left as they are.
 
 **Related:** `BU-20` (the same stall family, and the 20 s default).
 
-### BU-27 — changing channel while connected raises "Disconnected" ✅ FIXED 2027-01-01 (second attempt), not yet confirmed on a device
+### BU-27 — changing channel while connected raises "Disconnected" ✅ FIXED 2027-01-01 (second attempt), confirmed on a device the same day
 
 **Reported by the maintainer, 2026-11-15.** Connected to one channel, tap
 another: the app hangs up and connects to the new one, as `APP-23` intends, and
@@ -3089,8 +3089,8 @@ torn down reaches `handle`.
 `testAHangUpHandledWhileTheNextCallIsStartingIsNotNews` holds the event until the
 permission request.
 
-**Still to do:** switch back and forth between two M17 channels on a device a
-couple of dozen times, then from an EchoLink channel, and see no alert.
+**Confirmed 2027-01-01** by the maintainer on TestFlight: the alert has gone. The
+report does not say which modes were tried.
 
 ### BU-28 — an M17 reflector ignores a callsign it does not like, and the app blames the network ✅ FIXED 2026-11-29, not yet through App Review
 
@@ -3241,3 +3241,39 @@ rest of the budget to finish. A condition that never arrives still fails.
 
 **Not explained:** why the runner stalls. Only this test and its neighbours have
 been caught by it, always on the iOS simulator.
+
+### BU-32 — leaving a channel that is still connecting raises "Could not connect" ✅ FIXED 2027-01-01, not yet confirmed on a device
+
+**Reported by the maintainer, 2027-01-01**, going from one AllStarLink node to
+another before the first had connected. The alert read "The call was ended while
+it was being set up", with `local HANGUP` as the detail, and the new channel
+behind it read "Not connected".
+
+**The alert.** `disconnect()` is accepted while connecting, and hanging up makes
+the suspended `connect()` throw. `connect()` reported that as a failed call. It
+could not tell a hang-up it was asked for from one it was not.
+
+**The second call.** `connect()` also tore down `link` and set `.disconnected` on
+its way out, whoever `link` belonged to by then. It waits for the input warm-up
+first, which takes over a second, so leaving within that time lets the next
+`connect()` start before the old one tears down. The old one then closes the new
+call's link. That fits the "Not connected" in the report, but the order on the
+device was not captured. It can also leave the new call up at the far end, or
+shown as connected, with no link in the app to hear it or hang it up.
+
+**A third case, found by reading.** Cancelling before there was a link, during the
+permission request or a directory lookup, did not stop the connect. It placed the
+call when the wait ended.
+
+AllStarLink shows this because a call takes long enough to set up to be left;
+nothing in it is specific to that mode.
+
+**The fix.** `connect()` notes `linkGeneration` when it starts and checks it after
+every `await`. An abandoned connect returns without touching the session or
+raising anything. The next connect waits for an abandoned warm-up, which would
+otherwise close the microphone under it, so leaving a channel in its first second
+delays the next call by what is left of that.
+
+**Still to do:** on a device, move between two AllStarLink channels while the
+first still says it is connecting, both straight away and after a few seconds. No
+alert, and the second should connect and carry audio.
