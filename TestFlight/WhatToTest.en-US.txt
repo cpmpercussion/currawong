@@ -2,7 +2,7 @@ Give your callsign, add a channel (pick the network, then a reflector, a station
 
 The most useful thing you can report is a transmission that did not stop when you let go. The transmit watchdog will end it, but it should never have to.
 
-New in this build: switching channel while connected should never show a "Disconnected" alert. Switch back and forth a few times, especially between M17 channels, and tell me if you see one.
+New in this build: you can change channel, or cancel, while a call is still connecting. AllStarLink is the easiest place to try it, because it takes a few seconds. There should be no alert, and the channel you moved to should connect and carry audio.
 
 Known and not worth reporting:
 • The on-screen button is the only way to transmit. There is no Bluetooth or headset button.

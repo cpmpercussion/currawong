@@ -286,7 +286,7 @@ final class RadioSession: ObservableObject {
     /// A connect never fails over this: the microphone is asked for again at
     /// key-down, behind `AudioIO.startCapture`'s repair. Published so a cold
     /// first over has a visible cause. Set on every exit from ``connect()``
-    /// that started a warm-up.
+    /// that started a warm-up, unless the connect was abandoned.
     @Published private(set) var inputWarmUp: InputWarmUpOutcome = .warmed
 
     /// How long opening the microphone took, from ``AudioIO``. Compared
@@ -486,6 +486,11 @@ final class RadioSession: ObservableObject {
     /// client that fails to connect both throws and reports `.disconnected`;
     /// the throw is the one the operator is told about.
     private var connectInFlight = false
+
+    /// The latest input warm-up. An abandoned ``connect(proxy:)`` leaves its
+    /// own running, and the next one waits for it: a warm-up ends by closing
+    /// the microphone, which must not land on an over.
+    private var warmUpTask: Task<InputWarmUpOutcome, Never>?
     private var receiveTask: Task<Void, Never>?
 
     // MARK: - Init
@@ -904,6 +909,11 @@ final class RadioSession: ObservableObject {
     /// The audio session is configured before the call goes out, and a failure
     /// aborts the connection: a microphone that will never open is
     /// indistinguishable from a quiet channel.
+    ///
+    /// ``disconnect()`` is accepted while this is suspended, and another
+    /// connect can start before it resumes. So every `await` is followed by
+    /// ``isCurrentConnect(_:)``, and an abandoned connect returns without
+    /// touching the session, which is no longer its own to change.
     func connect(proxy: EchoLinkProxyRoute? = nil) async {
         guard connection == .disconnected else { return }
 
@@ -1001,6 +1011,7 @@ final class RadioSession: ObservableObject {
         }
 
         connection = .connecting
+        let generation = linkGeneration
         safetyNotice = nil
         lastDisconnectReason = nil
         mediaWarning = nil
@@ -1012,7 +1023,9 @@ final class RadioSession: ObservableObject {
         // Before the session: this raises iOS's microphone prompt. Refusing to
         // connect without it is deliberate — a dead transmit path looks like a
         // working QSO until somebody needs to hear you.
-        guard await audio.requestRecordPermission() else {
+        let mayRecord = await audio.requestRecordPermission()
+        guard isCurrentConnect(generation) else { return }
+        guard mayRecord else {
             connection = .disconnected
             present(
                 title: "Microphone access is off",
@@ -1020,6 +1033,9 @@ final class RadioSession: ObservableObject {
                     micPermissionAdvice)
             return
         }
+
+        _ = await warmUpTask?.value
+        guard isCurrentConnect(generation) else { return }
 
         do {
             try audio.configureSession()
@@ -1035,10 +1051,11 @@ final class RadioSession: ObservableObject {
         // BU-22: wake the input device now rather than on the first over (see
         // `AudioIO.warmUpInput()`), overlapped with placing the call.
         //
-        // Every exit below awaits it before `connection` can be `.connected`,
-        // so it cannot race a key-down, and a failed connect cannot leave the
-        // microphone open.
+        // Awaited before `connection` can be `.connected`, here or by the next
+        // connect if this one is abandoned, so it cannot race a key-down. A
+        // failed connect awaits it too, so it cannot leave the microphone open.
         let warmUp = Task { @MainActor [audio] in await audio.warmUpInput() }
+        warmUpTask = warmUp
 
         // The library takes four octets. Resolved into a copy, so the channel
         // keeps the name rather than a stale address.
@@ -1046,11 +1063,14 @@ final class RadioSession: ObservableObject {
         do {
             resolved = try await resolveDirectoryServer(in: validated)
         } catch {
-            inputWarmUp = await warmUp.value
+            let outcome = await warmUp.value
+            guard isCurrentConnect(generation) else { return }
+            inputWarmUp = outcome
             connection = .disconnected
             present(title: "Could not reach the directory server", message: "\(error)")
             return
         }
+        guard isCurrentConnect(generation) else { return }
 
         let newLink: RadioLink
         do {
@@ -1061,7 +1081,9 @@ final class RadioSession: ObservableObject {
                     webTransceiverToken: trimmedToken),
                 transmitTimeout, proxy)
         } catch {
-            inputWarmUp = await warmUp.value
+            let outcome = await warmUp.value
+            guard isCurrentConnect(generation) else { return }
+            inputWarmUp = outcome
             connection = .disconnected
             present(title: "Could not connect", message: "\(error)")
             return
@@ -1074,23 +1096,43 @@ final class RadioSession: ObservableObject {
         connectInFlight = true
         do {
             try await newLink.connect()
-            connectInFlight = false
         } catch {
-            connectInFlight = false
-            inputWarmUp = await warmUp.value
+            // Hanging up on a call being set up makes it throw, which is not a
+            // failure to report. `connectInFlight` stays set until the
+            // teardown, so the client's own `.disconnected` is not reported
+            // ahead of this.
+            let outcome = await warmUp.value
+            guard isCurrentConnect(generation) else { return }
+            inputWarmUp = outcome
             tearDownLink()
             connection = .disconnected
             present(title: "Could not connect", message: "\(error)")
             return
         }
 
+        guard isCurrentConnect(generation) else {
+            // The call came up after it was hung up on. Nothing else holds the
+            // link now, so it is ended here rather than left up at the far end.
+            await newLink.disconnect()
+            return
+        }
+        connectInFlight = false
+
         // Recorded, but does not gate the connect (see ``inputWarmUp``).
-        inputWarmUp = await warmUp.value
+        let outcome = await warmUp.value
+        guard isCurrentConnect(generation) else { return }
+        inputWarmUp = outcome
 
         connection = .connected
         transmitState = newLink.transmitState()
         // Only now is the call known to have been answered.
         lastConnectedChannel = validated
+    }
+
+    /// Whether the connect that began at `generation` is still wanted: its link
+    /// has not been torn down, and no hang-up is in progress.
+    private func isCurrentConnect(_ generation: Int) -> Bool {
+        generation == linkGeneration && (connection == .connecting || connection == .connected)
     }
 
     /// Points the form back at the last channel a call was placed to, so
@@ -1791,6 +1833,7 @@ final class RadioSession: ObservableObject {
         // because both a hang-up and a dropped link end up here.
         releaseProxyLease()
         linkGeneration += 1
+        connectInFlight = false
         eventTask?.cancel()
         eventTask = nil
         receiveTask?.cancel()
