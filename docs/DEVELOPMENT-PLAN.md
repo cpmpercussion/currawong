@@ -1471,8 +1471,9 @@ those checks are what a session without access to it can read.
 
 **Who receives a build is also set there, not here.** The workflow needs one
 *TestFlight Internal Testing* post-action per platform, each naming the
-internal group. Nothing in this repository can add or confirm them. What the
-repository does supply is the notes: Xcode Cloud reads
+internal group. They were configured on 2027-01-01, so a build on `main` is meant
+to reach internal testers with no further step; the first one to arrive is the
+proof. Nothing in this repository can add or confirm them. What the repository does supply is the notes: Xcode Cloud reads
 `TestFlight/WhatToTest.<locale>.txt`, from a `TestFlight` directory beside the
 `.xcodeproj`, and attaches it to the build as *What to Test*.
 
