@@ -333,6 +333,11 @@ final class FakeAudioIO: AudioIO, @unchecked Sendable {
     /// the window a press must not get through.
     var onWarmUpInput: (@Sendable () async -> Void)?
 
+    /// Called from inside ``requestRecordPermission()``: the first suspension
+    /// point of a connect, where the session already reads `.connecting` but
+    /// has no link yet.
+    var onRequestPermission: (@Sendable () async -> Void)?
+
     var configureSessionError: Error?
     var startCaptureError: Error?
 
@@ -365,6 +370,7 @@ final class FakeAudioIO: AudioIO, @unchecked Sendable {
         storedPermissionRequestCount += 1
         let granted = recordPermissionGranted
         lock.unlock()
+        await onRequestPermission?()
         return granted
     }
 
@@ -926,6 +932,12 @@ final class SessionHarness {
     /// dropped link releases the machine as surely as hanging up does.
     private(set) var proxyLeaseReleases = 0
 
+    /// Called as the session starts tearing a link down, synchronously and
+    /// before the link's event task is cancelled. An event yielded here is
+    /// already on its way when the cancellation lands, so it is handled only
+    /// once the main actor is next free.
+    var onTearDown: (@MainActor () -> Void)?
+
     /// Bumped by the link's `close` callback, which is `@Sendable` and may run
     /// off the main actor, so it counts through a lock rather than a property.
     let closedLinks = Counter()
@@ -1078,7 +1090,10 @@ final class SessionHarness {
             // `weak`, not `unowned` like the factory above: this runs from
             // `tearDownLink()`, which the session reaches while the harness is
             // being torn down at the end of a test.
-            releaseProxyLease: { [weak self] in self?.proxyLeaseReleases += 1 },
+            releaseProxyLease: { [weak self] in
+                self?.proxyLeaseReleases += 1
+                self?.onTearDown?()
+            },
             resolver: resolver,
             activity: TransmitActivityController(presenter: activityPresenter))
     }
