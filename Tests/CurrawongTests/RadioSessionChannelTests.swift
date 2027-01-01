@@ -220,6 +220,42 @@ final class RadioSessionChannelTests: XCTestCase {
         XCTAssertEqual(harness.linksMade, 2)
     }
 
+    /// The same, with the event handled later still: not until the next
+    /// `connect()` has suspended for the microphone permission, when the state
+    /// reads `.connecting` and the old link's teardown is complete.
+    func testAHangUpHandledWhileTheNextCallIsStartingIsNotNews() async {
+        let harness = SessionHarness(
+            settings: nil, channels: [allStar, other], selectedID: allStar.id)
+        await harness.connect()
+        let oldEvents = harness.eventContinuation!
+
+        // The event pump has to be waiting for the next event, so that the
+        // hang-up goes straight to it rather than into the stream's buffer.
+        oldEvents.yield(.connected(codec: "test"))
+        await waitUntil("the event pump to be running") {
+            harness.session.negotiatedCodec == "test"
+        }
+        try? await Task.sleep(nanoseconds: 50_000_000)
+
+        harness.onTearDown = {
+            oldEvents.yield(.disconnected(reason: "The link dropped: disconnected locally."))
+        }
+        // Long enough for the old link's event to be handled in here.
+        harness.audio.onRequestPermission = {
+            try? await Task.sleep(nanoseconds: 100_000_000)
+        }
+
+        let shouldDial = await harness.session.switchChannel(to: other.id)
+        XCTAssertTrue(shouldDial)
+        harness.onTearDown = nil
+        await harness.session.connect()
+
+        XCTAssertEqual(harness.session.connection, .connected, "the new call must stay up")
+        XCTAssertNil(harness.session.alert, "hanging up to change channel is not news")
+        XCTAssertNil(harness.session.lastDisconnectReason)
+        XCTAssertEqual(harness.linksMade, 2)
+    }
+
     func testSelectingAnUnknownChannelChangesNothing() {
         let harness = SessionHarness(settings: nil, channels: [allStar], selectedID: allStar.id)
 

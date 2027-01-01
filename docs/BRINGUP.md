@@ -3036,7 +3036,7 @@ left as they are.
 
 **Related:** `BU-20` (the same stall family, and the 20 s default).
 
-### BU-27 — changing channel while connected raises "Disconnected" ✅ FIXED 2026-11-15, not yet confirmed on a device
+### BU-27 — changing channel while connected raises "Disconnected" ✅ FIXED 2027-01-01 (second attempt), not yet confirmed on a device
 
 **Reported by the maintainer, 2026-11-15.** Connected to one channel, tap
 another: the app hangs up and connects to the new one, as `APP-23` intends, and
@@ -3067,8 +3067,30 @@ ignores `.disconnected` outside `.connected` and `.connecting`, so an
 operator's own hang-up no longer leaves "Last disconnect: … disconnected
 locally" in the status panel.
 
-**Still to do:** switch between channels on a device, from an M17 channel and
-from each other mode, and see no alert.
+**It came back, 2027-01-01.** The maintainer saw the same alert on an iPad, on a
+TestFlight build of `main`, with the new call connected behind it. It was
+intermittent, even between the same M17 channels.
+
+**What the first fix missed.** `handle` read `linkGeneration` when it handled the
+event, not when the event's link was started. `M17Client` and `EchoLinkClient`
+emit `.disconnected` as the last thing `disconnect()` does, so the event races
+the session's return from it. Handled first, it found `.disconnecting` and was
+ignored. Handled while the next `connect()` was suspended for the microphone
+permission, it found `.connecting`, was stamped with the new call's number, and
+passed both guards. Cancelling the event task does not help: an event already
+handed to it is still delivered. There was no new link to tear down yet, so
+`connect()` carried on and the call came up behind the alert, which is the
+symptom reported both times. IAX2 emits its hang-up earlier in `disconnect()`, so
+it should be much less exposed; that is from reading the library, not measured.
+
+**The second fix.** The event pump compares its own link's number with the
+current one before handing over any event, so nothing from a link that has been
+torn down reaches `handle`.
+`testAHangUpHandledWhileTheNextCallIsStartingIsNotNews` holds the event until the
+permission request.
+
+**Still to do:** switch back and forth between two M17 channels on a device a
+couple of dozen times, then from an EchoLink channel, and see no alert.
 
 ### BU-28 — an M17 reflector ignores a callsign it does not like, and the app blames the network ✅ FIXED 2026-11-29, not yet through App Review
 
