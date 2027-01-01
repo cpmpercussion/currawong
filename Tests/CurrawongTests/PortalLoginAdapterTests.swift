@@ -5,147 +5,79 @@ import XCTest
 
 @testable import Currawong
 
-/// The translation layer between IAX-13's token fetch and the app's own login
-/// vocabulary — `AllStarLinkPortalLogin` and `PortalLoginFailure.init(_:)`.
+/// The translation between the library's `AppAuthTokenSource` (IAX-14) and the
+/// app's own sign-in: `AllStarLinkPortalLogin` and `PortalLoginFailure.init(_:)`.
 ///
-/// **This file imports `IAX2Kit`, and it is the only test file that has cause
-/// to.** `CompositionRootTests` deliberately does not, because it is asserting
-/// that the app reaches the library through `RadioCore` alone. What is under test
-/// here is the adapter itself — the one place whose whole job is to name a
-/// library type and turn it into an app one — so the import is the subject rather
-/// than a leak. `M17CodecIntegrationTests` imports `M17Kit` on the same grounds.
-///
-/// No request is made: a stub `WebTransceiverTokenSource` is injected, which is
-/// what that seam is for (AU-5).
+/// It imports `IAX2Kit` because the adapter's whole job is to name a library
+/// type and turn it into an app one. No request is made (AU-5).
 @MainActor
 final class PortalLoginAdapterTests: XCTestCase {
-    private let token = "1b59df18107e"
+    private struct StubSource: AppAuthTokenSource {
+        let answer: @Sendable (String, String, UUID) throws -> AppAuthToken
 
-    /// Answers from a script, and records the credentials it was handed.
-    private final class StubSource: WebTransceiverTokenSource, @unchecked Sendable {
-        private let lock = NSLock()
-        private let result: Result<WebTransceiverToken, WebTransceiverTokenError>
-        private var asked: [(username: String, password: String)] = []
-
-        init(_ result: Result<WebTransceiverToken, WebTransceiverTokenError>) {
-            self.result = result
-        }
-
-        var calls: [(username: String, password: String)] {
-            lock.lock()
-            defer { lock.unlock() }
-            return asked
-        }
-
-        func token(username: String, password: String) async throws -> WebTransceiverToken {
-            lock.lock()
-            asked.append((username, password))
-            lock.unlock()
-            return try result.get()
+        func token(
+            callsign: String, password: String, clientID: UUID
+        ) async throws -> AppAuthToken {
+            try answer(callsign, password, clientID)
         }
     }
 
-    private func failure(from error: WebTransceiverTokenError) async -> PortalLoginFailure? {
-        let login = AllStarLinkPortalLogin(source: StubSource(.failure(error)))
-        do {
-            _ = try await login.token(callsign: "VK1XYZ", password: "portal-password")
-            XCTFail("expected \(error) to be translated, not swallowed")
-            return nil
-        } catch let translated as PortalLoginFailure {
-            return translated
-        } catch {
-            XCTFail("expected a PortalLoginFailure, got \(error)")
-            return nil
-        }
-    }
-
-    // MARK: - The happy path
-
-    /// The callsign goes in as the username — portal logins are
-    /// callsign/password — and the token comes back as the bare string the app
-    /// stores.
-    func testASuccessfulLoginPassesTheCallsignThroughAndReturnsTheToken() async throws {
-        let source = StubSource(.success(WebTransceiverToken(token)))
-        let login = AllStarLinkPortalLogin(source: source)
-
-        let fetched = try await login.token(callsign: "VK1XYZ", password: "portal-password")
-
-        XCTAssertEqual(fetched, token)
-        XCTAssertEqual(source.calls.map(\.username), ["VK1XYZ"])
-        XCTAssertEqual(source.calls.map(\.password), ["portal-password"])
-    }
-
-    /// The library hands back whatever the portal said, shape unchecked, and the
-    /// adapter must not start policing it — that decision belongs to the node,
-    /// and the settings screen only warns.
-    func testAnUnfamiliarlyShapedTokenIsPassedThrough() async throws {
+    /// What comes back is what the call presents: the token unaltered, then the
+    /// callsign it was issued to.
+    func testASignInPassesEverythingThroughAndReturnsWhatTheCallPresents() async throws {
+        let clientID = UUID()
         let login = AllStarLinkPortalLogin(
-            source: StubSource(.success(WebTransceiverToken("ZZZZ-not-hex"))))
+            clientID: clientID,
+            source: StubSource { callsign, password, id in
+                XCTAssertEqual(callsign, "VK1XYZ")
+                XCTAssertEqual(password, "portal-password")
+                XCTAssertEqual(id, clientID)
+                return AppAuthToken("0a1b2c3d")
+            })
 
-        let fetched = try await login.token(callsign: "VK1XYZ", password: "portal-password")
+        let presented = try await login.callToken(callsign: "VK1XYZ", password: "portal-password")
 
-        XCTAssertEqual(fetched, "ZZZZ-not-hex")
-        XCTAssertFalse(NodeSettings.isPlausibleWebTransceiverToken(fetched))
+        XCTAssertEqual(presented, "0a1b2c3d/VK1XYZ")
     }
 
-    // MARK: - The mapping
-
-    /// The one case where re-typing is the answer, and the only one that clears
-    /// the password field.
-    func testAFailedLoginBecomesWrongPassword() async {
-        let translated = await failure(from: .loginFailed)
-        XCTAssertEqual(translated, .wrongPassword)
-        XCTAssertTrue(translated?.wantsPasswordAgain ?? false)
-    }
-
-    /// Both rejected-request cases are the same news to an operator: the login
-    /// service has changed and nothing they type will help.
-    func testBothRejectedRequestCasesBecomeEndpointChanged() async {
-        let fromPayload = await failure(from: .invalidJSONPayload)
-        let fromFields = await failure(from: .invalidJSONFields)
-        XCTAssertEqual(fromPayload, .endpointChanged)
-        XCTAssertEqual(fromFields, .endpointChanged)
-    }
-
-    func testAnUnseenRefusalCarriesItsMessage() async {
-        let translated = await failure(from: .rejected(message: "account suspended"))
-        XCTAssertEqual(translated, .refused("account suspended"))
-    }
-
-    func testAnUnreadableOrUnreachableAnswerBecomesUnreachable() async {
-        let fromMalformed = await failure(from: .malformedResponse("14 bytes that did not decode"))
-        let fromRequestFailure = await failure(from: .requestFailed("timed out"))
-        XCTAssertEqual(fromMalformed, .unreachable("14 bytes that did not decode"))
-        XCTAssertEqual(fromRequestFailure, .unreachable("timed out"))
-    }
-
-    /// Not reachable from the shipping wiring — the library refuses a non-HTTPS
-    /// endpoint before sending — but the case exists, so the mapping is total
-    /// rather than relying on a `default:` that would silently absorb a future
-    /// case.
-    func testAnInsecureEndpointIsReportedAsAChangedEndpoint() async {
-        let translated = await failure(from: .insecureEndpoint(scheme: "http"))
-        XCTAssertEqual(translated, .endpointChanged)
-    }
-
-    /// Every case reaches the operator as prose, and none of them arrives empty.
-    func testEveryTranslatedFailureSaysSomething() async {
-        let all: [WebTransceiverTokenError] = [
-            .loginFailed, .invalidJSONPayload, .invalidJSONFields,
-            .rejected(message: "account suspended"), .malformedResponse("x"),
-            .requestFailed("y"), .insecureEndpoint(scheme: "http"),
+    func testEveryLibraryErrorIsTranslatedAndSaysSomething() async {
+        let cases: [(AppAuthError, PortalLoginFailure)] = [
+            (.refused, .refused),
+            (.invalidCallsign, .unusableCallsign),
+            (.rateLimited, .tooManyAttempts),
+            (.requestNotUnderstood, .endpointChanged),
+            (.insecureEndpoint(scheme: "http"), .endpointChanged),
+            (.malformedResponse("14 bytes"), .unreachable("14 bytes")),
+            (.requestFailed("timed out"), .unreachable("timed out")),
         ]
-        for error in all {
-            let translated = await failure(from: error)
-            XCTAssertFalse(
-                (translated?.description ?? "").isEmpty, "\(error) produced no message")
+        for (error, expected) in cases {
+            let login = AllStarLinkPortalLogin(
+                clientID: UUID(), source: StubSource { _, _, _ in throw error })
+            do {
+                _ = try await login.callToken(callsign: "VK1XYZ", password: "portal-password")
+                XCTFail("expected \(error) to be translated, not swallowed")
+            } catch {
+                XCTAssertEqual(error as? PortalLoginFailure, expected)
+                XCTAssertFalse(expected.description.isEmpty)
+            }
+        }
+    }
+
+    /// Only a refusal asks for the password again; for the rest, retyping it
+    /// would not help.
+    func testOnlyARefusalAsksForThePasswordAgain() {
+        XCTAssertTrue(PortalLoginFailure.refused.wantsPasswordAgain)
+        for failure in [
+            PortalLoginFailure.unusableCallsign, .tooManyAttempts, .endpointChanged,
+            .unreachable("timed out"),
+        ] {
+            XCTAssertFalse(failure.wantsPasswordAgain)
         }
     }
 
     // MARK: - The wiring
 
-    /// The point of this whole change: the app ships with logging in switched on,
-    /// because its dependency floor is the release that carries the fetch.
+    /// The app ships with signing in switched on.
     func testTheShippingWiringCanLogIn() {
         let root = CompositionRoot(
             audio: FakeAudioIO(),

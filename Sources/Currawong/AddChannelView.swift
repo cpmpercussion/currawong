@@ -17,6 +17,7 @@ struct AddChannelView: View {
     @ObservedObject var reflectorBrowser: ReflectorBrowser
     @ObservedObject var proxyPicker: ProxyPicker
     @ObservedObject var nodeLocator: NodeLocator
+    @ObservedObject var portalLogin: PortalLoginController
 
     /// Ends the flow; `true` when a channel was added or chosen.
     let onFinish: (Bool) -> Void
@@ -201,7 +202,8 @@ struct AddChannelView: View {
                     settings: $pending,
                     secret: $pendingSecret,
                     isEchoLinkAccountConfigured: !session.echoLinkAccountPassword.isEmpty,
-                    webTransceiverToken: $session.webTransceiverToken,
+                    allStarLinkSignIn: AllStarLinkSignInView(
+                        session: session, portalLogin: portalLogin),
                     isEditable: true,
                     proxyPicker: proxyPicker,
                     privateProxy: session.echoLinkProxy,

@@ -12,11 +12,7 @@ struct SettingsView: View {
     @ObservedObject var session: RadioSession
     @ObservedObject var portalLogin: PortalLoginController
 
-    /// The token, as typed or pasted. Committed on submit or loss of focus, so
-    /// a half-pasted token is never stored.
-    @State private var tokenText = ""
-
-    /// Likewise the EchoLink password.
+    /// The EchoLink password as typed, committed on submit or by its button.
     @State private var echoLinkPasswordText = ""
 
     /// The private proxy, as typed. Host and password are committed together
@@ -50,7 +46,6 @@ struct SettingsView: View {
             .frame(maxWidth: .infinity)
         }
         .onAppear {
-            tokenText = session.webTransceiverToken
             echoLinkPasswordText = session.echoLinkAccountPassword
             timeoutText = String(session.transmitTimeout.wholeSeconds)
             proxyHostText = session.echoLinkProxy.host
@@ -63,11 +58,6 @@ struct SettingsView: View {
             if let timeout = TransmitTimeout.parse(newValue) {
                 session.transmitTimeout = timeout
             }
-        }
-        // The portal login writes the token through the session, so the field
-        // has to follow it rather than only being read once.
-        .onChange(of: session.webTransceiverToken) { newValue in
-            if tokenText != newValue { tokenText = newValue }
         }
     }
 
@@ -132,130 +122,19 @@ struct SettingsView: View {
         }
     }
 
-    // MARK: - AllStarLink portal
+    // MARK: - AllStarLink account
 
-    /// Portal login → token. The paste field is always present: it still works
-    /// if allstarlink.org replaces its login service (OQ-10).
     private var portalSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("AllStarLink portal")
+            Text("AllStarLink account")
                 .font(.title3.weight(.semibold))
 
-            Text(
-                "A token lets you reach any node that allows Web Transceiver. Keep it like a "
-                + "password.")
+            Text("Reaches any node that accepts calls from apps, without a secret from its owner.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
 
-            if portalLogin.isAvailable {
-                loginControls
-            } else {
-                // Only in previews or builds without a login.
-                Label(
-                    "Logging in is not available. Paste a token below instead.",
-                    systemImage: "info.circle")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-
-            LabelledField(label: "Token", systemImage: "key") {
-                // Not a SecureField, so a truncated paste is visible.
-                TextField("1b59df18107e", text: $tokenText)
-                    .textFieldStyle(.roundedBorder)
-                    #if os(iOS)
-                        .textInputAutocapitalization(.never)
-                    #endif
-                    .autocorrectionDisabled()
-                    .font(.body.monospaced())
-                    .onSubmit { session.saveWebTransceiverToken(tokenText) }
-            }
-
-            HStack(spacing: 10) {
-                Button("Save token") { session.saveWebTransceiverToken(tokenText) }
-                    .buttonStyle(.bordered)
-                    .disabled(tokenText == session.webTransceiverToken)
-
-                if !session.webTransceiverToken.isEmpty {
-                    Button("Forget token") {
-                        tokenText = ""
-                        session.saveWebTransceiverToken("")
-                    }
-                    .buttonStyle(.borderless)
-                    .font(.caption)
-                }
-            }
-
-            tokenStatus
-        }
-    }
-
-    /// The callsign is not repeated here; it is at the top of the screen.
-    @ViewBuilder
-    private var loginControls: some View {
-        LabelledField(label: "Portal password", systemImage: "lock") {
-            SecureField("your allstarlink.org password", text: $portalLogin.password)
-                .textFieldStyle(.roundedBorder)
-                .onChange(of: portalLogin.password) { _ in portalLogin.clearFailure() }
-        }
-
-        HStack(spacing: 10) {
-            Button {
-                portalLogin.logIn(callsign: session.identity.callsign) { token in
-                    session.saveWebTransceiverToken(token)
-                }
-            } label: {
-                Label(
-                    portalLogin.isWorking ? "Logging in…" : "Log in and fetch token",
-                    systemImage: "arrow.down.circle")
-            }
-            .buttonStyle(.borderedProminent)
-            .disabled(portalLogin.isWorking)
-
-            if portalLogin.isWorking {
-                ProgressView().controlSize(.small)
-                Button("Stop") { portalLogin.cancel() }
-                    .buttonStyle(.borderless)
-                    .font(.caption)
-            }
-        }
-
-        Text("Used once to fetch the token, and not kept.")
-            .font(.caption)
-            .foregroundStyle(.secondary)
-            .fixedSize(horizontal: false, vertical: true)
-
-        if let failure = portalLogin.failure {
-            Label(failure, systemImage: "exclamationmark.triangle")
-                .font(.caption)
-                .foregroundStyle(.orange)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-    }
-
-    @ViewBuilder
-    private var tokenStatus: some View {
-        if session.webTransceiverToken.isEmpty {
-            Label("No token saved.", systemImage: "circle.dashed")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-        } else if !NodeSettings.isPlausibleWebTransceiverToken(session.webTransceiverToken) {
-            // A warning, never a refusal: only the node decides whether a token
-            // works, and the issuing endpoint is expected to change.
-            Label(
-                "Saved, but it does not look like a token. They are "
-                    + "\(NodeSettings.webTransceiverTokenLength) characters, like 1b59df18107e.",
-                systemImage: "exclamationmark.triangle")
-                .font(.caption)
-                .foregroundStyle(.orange)
-                .fixedSize(horizontal: false, vertical: true)
-        } else {
-            Label(
-                portalLogin.didSucceed ? "Fetched and saved." : "Saved.",
-                systemImage: "checkmark.circle")
-                .font(.caption)
-                .foregroundStyle(.secondary)
+            AllStarLinkSignInView(session: session, portalLogin: portalLogin)
         }
     }
 

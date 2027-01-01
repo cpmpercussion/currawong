@@ -46,19 +46,16 @@ the mode: a node number and a secret, a reflector and module, or a node
 address and an account password. `RadioMode` is where that fans out.
 
 **AllStarLink has two routes to a node, and the app offers both.** A node
-secret is arranged with the node's owner, per node. **Web Transceiver** needs
-no arrangement: if the owner has switched it on, an allstarlink.org portal
-account reaches it. A _How to connect_ picker chooses between them and
-`NodeSettings.allStarAccess` records the choice per channel — a credentials
-variant, not a fourth mode. The token is stored under your callsign rather
-than with the channel, because the portal issues one per operator and it works
-on every WT-enabled node.
+secret is arranged with the node's owner, per node. An **AllStarLink account**
+needs no arrangement: if the owner accepts calls from apps, an allstarlink.org
+login reaches it. A _How to connect_ picker chooses between them and
+`NodeSettings.allStarAccess` records the choice per channel: a credentials
+variant, not a fourth mode. AllStarLink used to call this route Web Transceiver.
 
-**Logging in to the portal works from the app.** Callsign and allstarlink.org
-password, press _Log in and fetch token_, and the token lands in the Keychain;
-the password is used once and discarded. Pasting a token by hand still works,
-which is the fallback if allstarlink.org replaces its login service — it has a
-project open to do that.
+**You sign in once.** AllStarLink's tokens admit one call each (its standard
+ASL002), so the app asks for one at every connection. The allstarlink.org
+password is kept in the Keychain for that, under your callsign rather than with a
+channel.
 
 **The EchoLink proxy is not something you set up.** A phone cannot reach an
 EchoLink node directly, so every session is tunnelled through a proxy. The app

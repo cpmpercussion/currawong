@@ -1375,8 +1375,8 @@ makes that true, and the two things that look like exceptions and are not:
   `m17-project.github.io` (the M17 host file), `stats.allstarlink.org` (node
   info, node number in the URL and nothing else),
   `www.echolink.org/proxyFind.jsp` (the public proxy list, in `EchoLinkKit`) and
-  `allstarlink.org/api/v2/auth-wt-legacy` (the Web Transceiver token, in
-  `IAX2Kit`). The first two use `URLSessionConfiguration.ephemeral` — no cookie
+  `api.allstarlink.org/v1/appauth/request` (a token for each call made with an
+  AllStarLink account, in `IAX2Kit`). The first two use `URLSessionConfiguration.ephemeral` — no cookie
   jar, no persistent cache, no identifier that outlives the fetch. The last one
   sends the operator's own AllStarLink credentials to AllStarLink, which is what
   logging in to a service means; it is still not data collected by us.
@@ -2511,3 +2511,24 @@ which run on Linux and cannot build the app.
 settings. `testReplyAudioArrivingDuringTheLingerDefersTheHandback` still fails
 when a runner stalls for longer than its 20 s budget (`BU-20`, part 3), so that
 wants settling first.
+
+### APP-53 — sign in to AllStarLink, whose tokens now admit one call each
+**Depends on:** library IAX-14, released. **Prompted by:** AllStarLink replacing
+Web Transceiver's login with App Authentication (its standard ASL002). Apps on
+the older login stop working on 2027-06-03.
+
+**Built.**
+- A channel set to **AllStarLink account**, formerly Web Transceiver, asks for a
+  token at every connection. Cancelling while it is being fetched places no call.
+- The operator signs in once, in Settings or in the channel's details. The
+  password is kept in the Keychain, which the maintainer decided on 2027-01-01:
+  without it, every connection would have to ask. `APP-12` kept only the token.
+- The pasted-token field is gone, since a token is spent by the first call. The
+  old saved token is deleted when the operator signs in.
+- A random ID for the installation goes with each request, as ASL002 asks.
+
+**Not done: a move for existing users.** Their saved token cannot be exchanged
+for the new kind, so everyone using Web Transceiver signs in again.
+
+**Still to do:** take the library release. Then, on a device, connect twice in a
+row to a node updated for ASL002 and, if one can be found, one that has not been.

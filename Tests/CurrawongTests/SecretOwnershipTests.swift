@@ -21,10 +21,9 @@ final class SecretOwnershipTests: XCTestCase {
             .channel(account: settings.secretAccount(for: identity)))
     }
 
-    /// A Web Transceiver channel authenticates with a token, which is not a
-    /// secret and has an account of its own — so the node-secret slot is not
-    /// this channel's to write. That was already true and already commented; it
-    /// is now the same rule as the other two.
+    /// A channel that uses the AllStarLink account has no node secret, and the
+    /// account's password has a slot of its own, so the node-secret slot is not
+    /// this channel's to write.
     func testAWebTransceiverChannelOwnsNoSecret() {
         var settings = NodeSettings(host: "node.example.org", node: "55553")
         settings.allStarAccess = .webTransceiver

@@ -383,7 +383,8 @@ struct RootView: View {
                 settings: $session.settings,
                 secret: $session.secret,
                 isEchoLinkAccountConfigured: !session.echoLinkAccountPassword.isEmpty,
-                webTransceiverToken: $session.webTransceiverToken,
+                allStarLinkSignIn: AllStarLinkSignInView(
+                    session: session, portalLogin: portalLogin),
                 isEditable: session.connection == .disconnected,
                 proxyPicker: proxyPicker,
                 privateProxy: session.echoLinkProxy,
@@ -417,6 +418,7 @@ struct RootView: View {
             reflectorBrowser: reflectorBrowser,
             proxyPicker: proxyPicker,
             nodeLocator: nodeLocator,
+            portalLogin: portalLogin,
             onFinish: { added in
                 isAddingChannel = false
                 guard added else { return }

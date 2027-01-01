@@ -4,11 +4,11 @@ import XCTest
 
 @testable import Currawong
 
-/// APP-11 — Web Transceiver: reaching a node with nothing but an
-/// allstarlink.org portal account.
+/// APP-11 and APP-53: reaching a node with nothing but an allstarlink.org
+/// account, the route AllStarLink used to call Web Transceiver.
 ///
-/// The parameter mapping is the substance here. Four of the five values a WT
-/// call presents are not what anyone would guess — a shared guest username, a
+/// The parameter mapping is the substance here. Four of the five values such
+/// a call presents are not what anyone would guess — a shared guest username, a
 /// static secret, the start extension instead of the node number, and the node
 /// number carried in CALLING NUMBER instead — and every one was established by
 /// observation against a live node (IAX-12, `swift-hamvoip/docs/CLI.md` §11.2).
@@ -21,7 +21,7 @@ import XCTest
 @MainActor
 final class WebTransceiverTests: XCTestCase {
     private let vk1xyz = OperatorIdentity(callsign: "VK1XYZ")
-    private let token = "1b59df18107e"
+    private let token = "0a1b2c3d/VK1XYZ"
 
     private func wtChannel() -> NodeSettings {
         NodeSettings(
@@ -72,33 +72,15 @@ final class WebTransceiverTests: XCTestCase {
         XCTAssertTrue(wtChannel().isSamePlace(as: wtChannel()))
     }
 
-    /// One token per operator, not per channel: it resolves to their callsign on
-    /// any WT-enabled node, so two WT channels share a Keychain slot and neither
-    /// shares the slot that holds a node secret.
-    func testTheTokenIsFiledUnderTheCallsignAndNotWithAnyNodeSecret() {
-        let other = NodeSettings(
-            host: "other.example.org", node: "12345", allStarAccess: .webTransceiver)
-
-        XCTAssertEqual(
-            wtChannel().webTransceiverAccount(for: vk1xyz),
-            other.webTransceiverAccount(for: vk1xyz))
+    /// One account per operator, not per channel, and never in the slot that
+    /// holds a node secret.
+    func testThePasswordIsFiledUnderTheCallsign() {
         XCTAssertNotEqual(
-            wtChannel().webTransceiverAccount(for: vk1xyz),
-            wtChannel().secretAccount(for: vk1xyz))
+            NodeSettings.allStarLinkAccount(for: vk1xyz), wtChannel().secretAccount(for: vk1xyz))
         XCTAssertEqual(
-            wtChannel().webTransceiverAccount(for: OperatorIdentity(callsign: "vk1xyz")),
-            wtChannel().webTransceiverAccount(for: vk1xyz),
-            "normalised, so a lower-case callsign finds the token it stored")
-    }
-
-    /// Advisory, never a gate — the endpoint that issues tokens is expected to be
-    /// replaced, and only the node decides whether a token works.
-    func testTokenPlausibilityIsAShapeCheckIncludingCase() {
-        XCTAssertTrue(NodeSettings.isPlausibleWebTransceiverToken(token))
-        XCTAssertTrue(NodeSettings.isPlausibleWebTransceiverToken(" \(token) "))
-        XCTAssertFalse(NodeSettings.isPlausibleWebTransceiverToken("1B59DF18107E"))
-        XCTAssertFalse(NodeSettings.isPlausibleWebTransceiverToken("1b59df1810"))
-        XCTAssertFalse(NodeSettings.isPlausibleWebTransceiverToken(""))
+            NodeSettings.allStarLinkAccount(for: OperatorIdentity(callsign: "vk1xyz")),
+            NodeSettings.allStarLinkAccount(for: vk1xyz),
+            "normalised, so a lower-case callsign finds the password it stored")
     }
 
     // MARK: - The call the node sees
@@ -110,7 +92,7 @@ final class WebTransceiverTests: XCTestCase {
             CompositionRoot.webTransceiverCall(
                 settings: wtChannel(),
                 identity: vk1xyz,
-                credentials: .init(webTransceiverToken: token)))
+                credentials: .init(callToken: token)))
 
         XCTAssertEqual(call.username, "allstar-public", "a shared guest account, not the callsign")
         XCTAssertEqual(call.secret, "allstar", "static, ships in every node's iax.conf")
@@ -128,7 +110,7 @@ final class WebTransceiverTests: XCTestCase {
             CompositionRoot.webTransceiverCall(
                 settings: wtChannel(),
                 identity: OperatorIdentity(callsign: "vk1xyz"),
-                credentials: .init(webTransceiverToken: token)))
+                credentials: .init(callToken: token)))
 
         XCTAssertEqual(call.callingName, token)
         XCTAssertNotEqual(call.callingName, token.uppercased())
@@ -141,7 +123,7 @@ final class WebTransceiverTests: XCTestCase {
             CompositionRoot.webTransceiverCall(
                 settings: wtChannel(),
                 identity: vk1xyz,
-                credentials: .init(secret: "hunter2", webTransceiverToken: token)))
+                credentials: .init(secret: "hunter2", callToken: token)))
         XCTAssertNotEqual(call.secret, "hunter2")
 
         var direct = wtChannel()
@@ -149,108 +131,135 @@ final class WebTransceiverTests: XCTestCase {
         XCTAssertNil(
             CompositionRoot.webTransceiverCall(
                 settings: direct, identity: vk1xyz,
-                credentials: .init(secret: "hunter2", webTransceiverToken: token)),
+                credentials: .init(secret: "hunter2", callToken: token)),
             "a node-secret channel is built the way it always was")
     }
 
     // MARK: - The session
 
-    func testTheTokenReachesTheLinkFactory() async {
-        let harness = SessionHarness(settings: wtChannel())
-        harness.session.webTransceiverToken = token
+    private func signedIn(
+        _ channel: NodeSettings, login: StubPortalLogin, secrets: [String: String] = [:]
+    ) -> SessionHarness {
+        SessionHarness(
+            settings: channel,
+            secrets: secrets.merging(
+                [NodeSettings.allStarLinkAccount(for: vk1xyz): "portal-password"]
+            ) { $1 },
+            portalLogin: login)
+    }
+
+    /// AllStarLink's tokens admit one call, so a second connection with the
+    /// first one's token would be refused.
+    func testEveryConnectionAsksForItsOwnToken() async {
+        let login = StubPortalLogin()
+        let harness = signedIn(wtChannel(), login: login)
+
+        await harness.session.connect()
+        XCTAssertEqual(harness.session.connection, .connected)
+        await harness.session.disconnect()
+        await harness.session.connect()
+
+        XCTAssertEqual(
+            harness.credentialsSeen.map(\.callToken), ["token1/VK1XYZ", "token2/VK1XYZ"])
+        XCTAssertEqual(login.calls.map(\.password), ["portal-password", "portal-password"])
+        XCTAssertFalse(
+            harness.secretStore.all.values.contains { $0.contains("token") },
+            "a used token is worth nothing, so none is stored")
+    }
+
+    /// The password goes to allstarlink.org only when the channel needs it.
+    func testANodeSecretChannelDoesNotSignIn() async {
+        var direct = wtChannel()
+        direct.allStarAccess = .nodeSecret
+        let login = StubPortalLogin()
+        let harness = signedIn(direct, login: login)
 
         await harness.session.connect()
 
         XCTAssertEqual(harness.session.connection, .connected)
-        XCTAssertEqual(harness.credentialsSeen.last?.webTransceiverToken, token)
+        XCTAssertTrue(login.calls.isEmpty)
+        XCTAssertEqual(harness.credentialsSeen.last?.callToken, "")
     }
 
-    /// Same class of problem as an empty host: nothing further can succeed, and
-    /// the message says which of the two routes the channel is on.
-    func testConnectingWithNoTokenIsRefusedWithAMessageAboutTheRoute() async {
-        let harness = SessionHarness(settings: wtChannel())
-        harness.session.webTransceiverToken = "   "
+    func testConnectingWithoutSigningInSaysSo() async {
+        let login = StubPortalLogin()
+        let harness = SessionHarness(settings: wtChannel(), portalLogin: login)
 
         await harness.session.connect()
 
         XCTAssertEqual(harness.session.connection, .disconnected)
-        XCTAssertEqual(harness.session.alert?.title, "No Web Transceiver token")
+        XCTAssertEqual(harness.session.alert?.title, "Sign in to AllStarLink")
+        XCTAssertTrue(login.calls.isEmpty)
         XCTAssertEqual(harness.linksMade, 0)
     }
 
-    /// A token of an unfamiliar shape is passed on rather than refused: the node
-    /// decides, and the form has already said it looks wrong.
-    func testAnImplausibleTokenStillConnects() async {
-        let harness = SessionHarness(settings: wtChannel())
-        harness.session.webTransceiverToken = "not-a-token"
+    /// A refusal might be an inactive account, so the password is kept: only the
+    /// operator signs out.
+    func testARefusedSignInPlacesNoCallAndKeepsThePassword() async {
+        let harness = signedIn(wtChannel(), login: StubPortalLogin(failure: .refused))
 
         await harness.session.connect()
 
-        XCTAssertEqual(harness.session.connection, .connected)
-        XCTAssertEqual(harness.credentialsSeen.last?.webTransceiverToken, "not-a-token")
+        XCTAssertEqual(harness.session.connection, .disconnected)
+        XCTAssertEqual(harness.session.alert?.title, "Could not sign in to AllStarLink")
+        XCTAssertEqual(harness.linksMade, 0)
+        XCTAssertEqual(harness.session.allStarLinkPassword, "portal-password")
     }
 
-    func testTheTokenIsStoredUnderItsOwnAccountAndComesBackOnRelaunch() async {
-        let channel = wtChannel()
-        let harness = SessionHarness(settings: channel)
-        harness.session.webTransceiverToken = " \(token) "
+    /// Hanging up while the token is being fetched must not be followed by a
+    /// call when it arrives.
+    func testCancellingDuringTheSignInPlacesNoCall() async {
+        let login = StubPortalLogin(gated: true)
+        let harness = signedIn(wtChannel(), login: login)
 
-        await harness.session.connect()
+        let connecting = Task { await harness.session.connect() }
+        await waitUntil("the sign-in to start") { login.calls.count == 1 }
+        await harness.session.disconnect()
+        login.release()
+        await connecting.value
 
-        XCTAssertEqual(
-            harness.secretStore.all[channel.webTransceiverAccount(for: vk1xyz)], token,
-            "trimmed, and under the callsign's account")
-        XCTAssertEqual(harness.session.webTransceiverToken, token)
-
-        // The relaunch: a fresh session over the same stores.
-        let relaunched = SessionHarness(
-            settings: channel,
-            secrets: [channel.webTransceiverAccount(for: vk1xyz): token])
-        XCTAssertEqual(relaunched.session.webTransceiverToken, token)
+        XCTAssertEqual(harness.session.connection, .disconnected)
+        XCTAssertEqual(harness.linksMade, 0)
+        XCTAssertNil(harness.session.alert)
     }
 
-    /// The trap this avoids: an AllStarLink node secret is filed under
-    /// `username@host:port/node`, so writing an empty secret while connecting as
-    /// a guest would delete the password of the node-secret channel to the same
+    /// The trap this avoids: writing an empty secret while connecting with the
+    /// account would delete the password of a node-secret channel to the same
     /// node.
-    func testConnectingAsAGuestDoesNotEraseAStoredNodeSecret() async {
+    func testConnectingWithTheAccountDoesNotEraseAStoredNodeSecret() async {
         var direct = wtChannel()
         direct.allStarAccess = .nodeSecret
         direct.username = "vk1xyz"
         var guest = direct
         guest.allStarAccess = .webTransceiver
-
-        let harness = SessionHarness(
-            settings: guest,
+        let harness = signedIn(
+            guest, login: StubPortalLogin(),
             secrets: [direct.secretAccount(for: vk1xyz): "hunter2"])
-        harness.session.webTransceiverToken = token
 
         await harness.session.connect()
 
         XCTAssertEqual(harness.session.connection, .connected)
         XCTAssertEqual(
             harness.secretStore.all[direct.secretAccount(for: vk1xyz)], "hunter2",
-            "the node secret is untouched by a guest connection")
+            "the node secret is untouched")
     }
 
-    /// The token is app-wide, so unlike the secret it does not follow the
-    /// channel selection.
-    func testSelectingAnotherChannelKeepsTheToken() async {
+    /// The account follows the operator, not the channel, so a channel change
+    /// keeps it and a change of callsign does not.
+    func testThePasswordFollowsTheCallsignAndNotTheChannel() {
         let guest = wtChannel()
         let other = SessionHarness.otherSettings
         let harness = SessionHarness(
-            settings: nil,
-            channels: [guest, other],
-            selectedID: guest.id,
-            secrets: [
-                guest.webTransceiverAccount(for: vk1xyz): token,
-                other.secretAccount(for: vk1xyz): "hunter2",
-            ])
-        XCTAssertEqual(harness.session.webTransceiverToken, token)
+            settings: nil, channels: [guest, other], selectedID: guest.id,
+            secrets: [NodeSettings.allStarLinkAccount(for: vk1xyz): "portal-password"])
 
         harness.session.select(other.id)
+        XCTAssertEqual(harness.session.allStarLinkPassword, "portal-password")
 
-        XCTAssertEqual(harness.session.secret, "hunter2", "the secret is per channel")
-        XCTAssertEqual(harness.session.webTransceiverToken, token, "the token is not")
+        harness.session.identity.callsign = "VK1ABC"
+        XCTAssertEqual(harness.session.allStarLinkPassword, "", "another account's password")
+
+        harness.session.identity.callsign = "vk1xyz"
+        XCTAssertEqual(harness.session.allStarLinkPassword, "portal-password")
     }
 }

@@ -92,7 +92,7 @@ Currawong connects your iPhone, iPad or Mac to the amateur radio networks that r
 Currawong is built to get you on the air quickly. It covers what you need to listen and transmit, without a wall of settings to work through first. The first launch asks for your callsign and nothing else.
 
 FINDING SOMEWHERE TO GO
-• AllStarLink: type a node number and Currawong looks up the address. Connect with a node secret, or through Web Transceiver using your allstarlink.org login.
+• AllStarLink: type a node number and Currawong looks up the address. Connect with a node secret, or with your allstarlink.org account.
 • EchoLink: browse and search the station directory. Currawong finds a public proxy for you, or uses your own if you run one.
 • M17: choose a reflector and module from the published reflector list.
 Save any of them as a channel and it's one tap away next time.
