@@ -270,9 +270,10 @@ the API may change in any release, so `from:` is a looser promise here than it
 would be after 1.0.
 
 A local `make generate` takes the newest matching release, because the
-`Package.resolved` it writes lives inside the generated `.xcodeproj`. Xcode
-Cloud builds from the pin committed as `ci_scripts/Package.resolved`; `make
-resolved` refreshes it.
+`Package.resolved` it writes lives inside the generated `.xcodeproj`. CI and
+Xcode Cloud build from the pin committed as `ci_scripts/Package.resolved`.
+`scripts/bump-library.py X.Y.Z` moves everything to a new release without Xcode,
+and `make resolved` refreshes the pin on a Mac.
 
 To work on the app and the library together, swap the dependency for a path
 dependency on a sibling checkout and regenerate — there is a commented-out

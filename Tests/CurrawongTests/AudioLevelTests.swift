@@ -39,7 +39,7 @@ final class AudioLevelTests: XCTestCase {
     // MARK: - Reading a level
 
     func testSilenceReadsAtTheFloor() {
-        let meter = AudioLevelMeter()
+        let meter = AudioLevelMeter(now: TestClock().now)
         meter.note([Int16](repeating: 0, count: 160))
 
         XCTAssertEqual(meter.decibels, AudioLevelMeter.floorDB)
@@ -47,7 +47,7 @@ final class AudioLevelTests: XCTestCase {
     }
 
     func testFullScaleReadsAtZero() {
-        let meter = AudioLevelMeter()
+        let meter = AudioLevelMeter(now: TestClock().now)
         meter.note(frame(peak: Int16.max))
 
         XCTAssertEqual(meter.decibels, 0, accuracy: 0.01)
@@ -57,7 +57,7 @@ final class AudioLevelTests: XCTestCase {
     /// Half amplitude is −6 dB. The arithmetic being right is the difference
     /// between a meter and a decoration.
     func testHalfScaleReadsAtMinusSix() {
-        let meter = AudioLevelMeter()
+        let meter = AudioLevelMeter(now: TestClock().now)
         meter.note(frame(peak: Int16.max / 2))
 
         XCTAssertEqual(meter.decibels, -6, accuracy: 0.1)
@@ -66,7 +66,7 @@ final class AudioLevelTests: XCTestCase {
     /// `Int16.min` has no positive counterpart, so `abs` on it traps. A single
     /// full-negative sample is an ordinary thing for audio to contain.
     func testTheMostNegativeSampleDoesNotTrap() {
-        let meter = AudioLevelMeter()
+        let meter = AudioLevelMeter(now: TestClock().now)
         meter.note(frame(peak: Int16.min))
 
         XCTAssertEqual(meter.decibels, 0, accuracy: 0.01)
@@ -136,14 +136,14 @@ final class AudioLevelTests: XCTestCase {
     }
 
     func testAComfortablePeakIsNotClipping() {
-        let meter = AudioLevelMeter()
+        let meter = AudioLevelMeter(now: TestClock().now)
         meter.note(frame(peak: Int16.max / 4))
 
         XCTAssertFalse(meter.isClipping)
     }
 
     func testResetDropsTheNeedle() {
-        let meter = AudioLevelMeter()
+        let meter = AudioLevelMeter(now: TestClock().now)
         meter.note(frame(peak: Int16.max))
 
         meter.reset()
@@ -201,10 +201,10 @@ final class AudioLevelTests: XCTestCase {
     func testTheMeterSeesTheGain() {
         let quiet = frame(peak: Int16.max / 16)
 
-        let withoutGain = AudioLevelMeter()
+        let withoutGain = AudioLevelMeter(now: TestClock().now)
         withoutGain.note(TransmitGain.unity.apply(to: quiet))
 
-        let withGain = AudioLevelMeter()
+        let withGain = AudioLevelMeter(now: TestClock().now)
         withGain.note(TransmitGain(decibels: 12).apply(to: quiet))
 
         XCTAssertEqual(withGain.decibels - withoutGain.decibels, 12, accuracy: 0.1)
