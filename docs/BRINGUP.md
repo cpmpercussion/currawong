@@ -3190,7 +3190,7 @@ that.
 shows it reporting this same refusal as a Swift error. That would turn any
 remaining cause into the app's rebuild-and-retry instead of a termination.
 
-**Confirmed 2027-01-01** by the operator, who reports PTT working on TestFlight.
-The report does not give the build number, which devices were used, or whether the
-press came before any audio was heard. If it crashes again, start from "What is not
-settled" above.
+**Confirmed 2027-01-01** by the operator on TestFlight: PTT works on both the
+iPhone and the iPad. The iPad was checked after being asked to press straight
+after connecting, before any audio; neither report states the timing or the build
+number. If it crashes again, start from "What is not settled" above.
