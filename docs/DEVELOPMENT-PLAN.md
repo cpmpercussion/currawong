@@ -2535,3 +2535,12 @@ receive-only. It worked against the maintainer's node both before that node was
 updated for ASL002 and after (swift-hamvoip PR #68).
 
 **Still to do, on a device:** sign in, connect twice in a row, and transmit.
+
+### APP-54 — tester notes cannot be forgotten
+**Prompted by:** the maintainer, 2027-01-02: the notes that go out with each
+build should change as part of each PR, and nothing checked that they did.
+
+**Delivered.** The `Tester notes` CI job runs `scripts/check-tester-notes.py`,
+which fails a pull request that changes the app and not
+`TestFlight/WhatToTest.en-US.txt`, unless a commit says `Nothing to test: <why>`.
+`CLAUDE.md` says when an item leaves the notes.
