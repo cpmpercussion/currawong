@@ -50,6 +50,20 @@ jobs:
           done < <(find Sources Tests -name '*.swift')
           exit $missing
 
+  # On pull requests only, because a merge to `main` has already gone to testers.
+  # GitHub checks out the merge of the branch into its base, whose first parent
+  # is the base.
+  tester-notes:
+    name: Tester notes
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Check that a change to the app updates what testers read
+        run: scripts/check-tester-notes.py HEAD^1
+
   build-and-test:
     name: Build and test
     runs-on: macos-15

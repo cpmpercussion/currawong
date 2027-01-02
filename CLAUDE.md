@@ -118,6 +118,15 @@ the builds is set in App Store Connect and cannot be changed from here (`APP-25`
 PR changes what a tester should try, or fixes or adds a known fault, update it in
 the same PR.** Keep it plain text, under 4000 characters.
 
+- **CI enforces this.** `scripts/check-tester-notes.py` fails a PR that changes
+  the app but not the notes. If a tester would notice nothing, put a line
+  `Nothing to test: <why>` in a commit message.
+- **Ask for everything the PR still needs tried on a device**, not only part of it.
+- **Clear old items.** Something new stays in the notes until the maintainer says
+  it works or reports a fault in it. Whoever next edits the file then removes it,
+  or moves the fault to the known ones. If you can't tell whether it was tried,
+  leave it.
+
 ## Comments
 
 Comments describe the code as it is now: what it does, and why it has to be
