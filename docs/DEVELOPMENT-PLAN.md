@@ -2531,8 +2531,7 @@ the older login stop working on 2027-06-03.
 for the new kind, so everyone using Web Transceiver signs in again.
 
 The login itself was tried live on 2027-01-02 with the library's `hamvoip-cli`,
-receive-only, against a node updated for ASL002 (swift-hamvoip PR #68).
+receive-only. It worked against the maintainer's node both before that node was
+updated for ASL002 and after (swift-hamvoip PR #68).
 
-**Still to do, on a device:** sign in, connect twice in a row to a node updated
-for ASL002, and transmit. Do the same, if one can be found, with a node known not
-to have been updated.
+**Still to do, on a device:** sign in, connect twice in a row, and transmit.
