@@ -10,7 +10,7 @@
 [![Platforms](https://img.shields.io/badge/platforms-iOS%2016.2%20%7C%20macOS%2013-lightgrey)](project.yml)
 [![Modes](https://img.shields.io/badge/modes-AllStarLink%20%7C%20M17%20%7C%20EchoLink-brightgreen)](#what-it-does)
 [![Codecs](https://img.shields.io/badge/codecs-%CE%BC--law%20%7C%20GSM%20%7C%20Codec2-blue)](docs/CODEC2.md)
-[![Library](https://img.shields.io/badge/swift--hamvoip-0.8.2-informational)](https://github.com/cpmpercussion/swift-hamvoip)
+[![Library](https://img.shields.io/badge/swift--hamvoip-0.8.3-informational)](https://github.com/cpmpercussion/swift-hamvoip)
 [![Licence](https://img.shields.io/badge/licence-Apache--2.0-blue)](LICENSE)
 
 Currawong is an iOS and macOS app for communicating on internet-linked
@@ -262,7 +262,7 @@ VM on the same machine: no device, no provisioning, no local-network prompt.
 ## Dependency on the library
 
 `project.yml` declares `swift-hamvoip` as an ordinary versioned SPM dependency,
-`from: 0.8.2`. Note that the library is 0.x and says in its own changelog that
+`from: 0.8.3`. Note that the library is 0.x and says in its own changelog that
 the API may change in any release, so `from:` is a looser promise here than it
 would be after 1.0.
 

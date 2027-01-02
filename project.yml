@@ -100,9 +100,13 @@ packages:
   # anyway. The library's EL-16 removed the flag, and there is no API change,
   # so no code beside the bump.
   #
-  # **v0.8.2 is the floor** (`BU-30`). RC-17 clears a capture tap left behind by
+  # **v0.8.2** (`BU-30`): RC-17 clears a capture tap left behind by
   # a `stop()` that could not reach a busy engine; without it the next press of
   # PTT installs a second tap, and iOS terminates the app. No API change.
+  #
+  # **v0.8.3 is the floor** (`APP-53`). IAX-14 adds `AllStarLinkAppAuth`, which
+  # requests the one-use tokens that an AllStarLink account signs in with; the
+  # app does not compile without it.
   # `from:` accepts any 0.x above it — the library is 0.x, so its own
   # changelog warns the API may change in any release; `Currawong.xcodeproj/…/Package.resolved` is what actually
   # pins the build, and it is generated, so a fresh `make generate` resolves
@@ -122,7 +126,7 @@ packages:
   #     path: ../swift-hamvoip
   HamVoIP:
     url: https://github.com/cpmpercussion/swift-hamvoip
-    from: 0.8.2
+    from: 0.8.3
 
 settings:
   base:
