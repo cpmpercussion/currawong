@@ -161,7 +161,7 @@ a shut microphone. macOS has no Live Activities.
 ### Settings
 
 One app-level screen for your
-callsign, the transmit watchdog timer, the AllStarLink portal token, the EchoLink
+callsign, the transmit watchdog timer, the AllStarLink sign-in, the EchoLink
 account password with the name and location EchoLink shows for you, and your
 own proxy if you run one.
 
