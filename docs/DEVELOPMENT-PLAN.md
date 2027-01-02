@@ -2512,7 +2512,7 @@ settings. `testReplyAudioArrivingDuringTheLingerDefersTheHandback` still fails
 when a runner stalls for longer than its 20 s budget (`BU-20`, part 3), so that
 wants settling first.
 
-### APP-53 — sign in to AllStarLink, whose tokens now admit one call each
+### APP-53 — sign in to AllStarLink, whose tokens now admit one call each ✅ DONE
 **Depends on:** library IAX-14, released. **Prompted by:** AllStarLink replacing
 Web Transceiver's login with App Authentication (its standard ASL002). Apps on
 the older login stop working on 2027-06-03.
@@ -2534,7 +2534,8 @@ The login itself was tried live on 2027-01-02 with the library's `hamvoip-cli`,
 receive-only. It worked against the maintainer's node both before that node was
 updated for ASL002 and after (swift-hamvoip PR #68).
 
-**Still to do, on a device:** sign in, connect twice in a row, and transmit.
+**Confirmed by the maintainer on a device, 2027-01-02:** the app connects,
+transmits and receives over this login, on two different nodes.
 
 ### APP-54 — tester notes cannot be forgotten
 **Prompted by:** the maintainer, 2027-01-02: the notes that go out with each
