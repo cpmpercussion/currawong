@@ -4,64 +4,91 @@ import Foundation
 
 // MARK: - The seam
 
-/// Exchanges an allstarlink.org portal login for a Web Transceiver token, in the
-/// app's own vocabulary.
+/// Exchanges an allstarlink.org login for what one call presents, in the app's
+/// own vocabulary.
 ///
-/// Mirrors the library's `WebTransceiverTokenSource`, which only
+/// Mirrors the library's `AppAuthTokenSource`, which only
 /// `CompositionRoot.swift` may name, and keeps the tests off the network.
 protocol PortalLogin: Sendable {
     /// - Parameters:
-    ///   - callsign: the portal account's callsign.
-    ///   - password: the **portal** password, not a node secret.
-    /// - Returns: the token, as the portal returned it.
+    ///   - callsign: the account's callsign.
+    ///   - password: the **allstarlink.org** password, not a node secret.
+    /// - Returns: what the call presents, ready to send unaltered. It admits
+    ///   one call, so it is never stored.
     /// - Throws: ``PortalLoginFailure``.
-    func token(callsign: String, password: String) async throws -> String
+    func callToken(callsign: String, password: String) async throws -> String
 }
 
-/// Why a portal login failed, in terms the operator can act on. Library
-/// cases that mean the same to them are merged; the mapping is
+/// Why signing in failed, in terms the operator can act on. Library cases that
+/// mean the same to them are merged; the mapping is
 /// `PortalLoginFailure.init(_:)` in `CompositionRoot`.
 enum PortalLoginFailure: Error, Equatable, CustomStringConvertible {
-    /// Not accepted. The one case worth re-prompting for.
-    case wrongPassword
+    /// Not accepted. AllStarLink gives no reason, so a wrong password and an
+    /// account that is not active are the same answer.
+    case refused
 
-    /// The endpoint no longer understands the request (OQ-10 caveat 2).
+    /// The callsign cannot be an account name, which has no suffix.
+    case unusableCallsign
+
+    /// Too many attempts. Trying again at once makes the wait longer.
+    case tooManyAttempts
+
+    /// The endpoint no longer understands the request.
     case endpointChanged
-
-    /// The portal refused for a reason not seen before, carried verbatim.
-    case refused(String)
 
     /// Unreachable, or answered with something other than its JSON.
     case unreachable(String)
 
     /// Whether the operator should be asked for their password again.
-    var wantsPasswordAgain: Bool { self == .wrongPassword }
+    var wantsPasswordAgain: Bool { self == .refused }
 
     var description: String {
         switch self {
-        case .wrongPassword:
+        case .refused:
             return
                 "allstarlink.org did not accept that callsign and password. Use your "
-                + "allstarlink.org login, not a node secret."
+                + "allstarlink.org login, not a node secret, and check that your account there "
+                + "is active."
+        case .unusableCallsign:
+            return
+                "Your AllStarLink account is under your callsign alone. Remove anything after "
+                + "it, such as /P, in Settings."
+        case .tooManyAttempts:
+            return "allstarlink.org has had too many sign-ins from you. Wait ten minutes, then "
+                + "try again."
         case .endpointChanged:
             return
-                "allstarlink.org has changed how logging in works, and the app needs an update. "
-                + "A token pasted in by hand still works."
-        case .refused(let message):
-            return "allstarlink.org refused the login: \(message)"
+                "allstarlink.org has changed how signing in works, and the app needs an update."
         case .unreachable(let detail):
             return "Could not reach allstarlink.org: \(detail)"
         }
     }
 }
 
+/// The random ID AllStarLink asks each installation of an app to send, which it
+/// uses to limit how often tokens are requested. Made once and kept. It says
+/// nothing about the operator.
+enum AllStarLinkClientID {
+    static let key = "au.charlesmartin.currawong.allStarLinkClientID"
+
+    static func load(from defaults: UserDefaults = DefaultsSuite.resolved) -> UUID {
+        if let saved = defaults.string(forKey: key).flatMap(UUID.init(uuidString:)) {
+            return saved
+        }
+        let made = UUID()
+        defaults.set(made.uuidString, forKey: key)
+        return made
+    }
+}
+
 // MARK: - The controller
 
-/// The state of "log in to the portal and get a token" (APP-12). A
-/// controller, not view state, so the round trip survives the pane going away.
+/// The state of signing in to allstarlink.org. A controller, not view state, so
+/// the round trip survives the pane going away.
 ///
-/// The password is cleared on success and after a wrong password; other
-/// failures keep it for a retry. The token is stable, so nothing re-fetches it.
+/// Signing in asks for a token and discards it: that it was granted is the proof
+/// that the password is right. The typed password is cleared once accepted or
+/// refused; other failures keep it for a retry.
 @MainActor
 final class PortalLoginController: ObservableObject {
     /// Typed into the password field.
@@ -73,11 +100,7 @@ final class PortalLoginController: ObservableObject {
     /// The last failure, ready to show. Cleared when another attempt starts.
     @Published private(set) var failure: String?
 
-    /// Whether a login has succeeded this run.
-    @Published private(set) var didSucceed = false
-
-    /// `false` when no ``PortalLogin`` was supplied; the pane then offers only
-    /// the paste field.
+    /// `false` when no ``PortalLogin`` was supplied.
     var isAvailable: Bool { login != nil }
 
     private let login: (any PortalLogin)?
@@ -87,41 +110,38 @@ final class PortalLoginController: ObservableObject {
         self.login = login
     }
 
-    /// Fetches a token and hands it to `apply`, which is where it is stored.
+    /// Signs in, and hands the accepted password to `save`.
     ///
     /// - Parameters:
     ///   - callsign: the operator's. An empty one is refused, not sent.
-    ///   - apply: receives the token on success. The controller does not store
+    ///   - save: receives the password on success. The controller does not store
     ///     it: the Keychain slot has one owner, ``RadioSession``.
-    func logIn(callsign: String, apply: @escaping @MainActor (String) -> Void) {
+    func logIn(callsign: String, save: @escaping @MainActor (String) -> Void) {
         guard let login, !isWorking else { return }
 
         let callsign = callsign.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !callsign.isEmpty else {
-            failure = "Enter your callsign first — the portal login is callsign and password."
+            failure = "Enter your callsign first. The login is your callsign and password."
             return
         }
         guard !password.isEmpty else {
-            failure = "Enter your allstarlink.org portal password."
+            failure = "Enter your allstarlink.org password."
             return
         }
 
         failure = nil
-        didSucceed = false
         isWorking = true
         let password = self.password
 
         task = Task { [weak self] in
             do {
-                let token = try await login.token(callsign: callsign, password: password)
+                _ = try await login.callToken(callsign: callsign, password: password)
                 guard !Task.isCancelled else { return }
-                self?.finish(with: token, apply: apply)
-            } catch let error as PortalLoginFailure {
-                guard !Task.isCancelled else { return }
-                self?.fail(with: error)
+                self?.finish()
+                save(password)
             } catch {
                 guard !Task.isCancelled else { return }
-                self?.fail(with: .unreachable("\(error)"))
+                self?.fail(with: error as? PortalLoginFailure ?? .unreachable("\(error)"))
             }
         }
     }
@@ -138,18 +158,15 @@ final class PortalLoginController: ObservableObject {
         failure = nil
     }
 
-    private func finish(with token: String, apply: @MainActor (String) -> Void) {
+    private func finish() {
         isWorking = false
         task = nil
         password = ""
-        didSucceed = true
-        apply(token)
     }
 
     private func fail(with error: PortalLoginFailure) {
         isWorking = false
         task = nil
-        didSucceed = false
         failure = error.description
         if error.wantsPasswordAgain { password = "" }
     }

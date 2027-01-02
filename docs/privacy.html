@@ -42,7 +42,7 @@
       <div class="col-lg-8">
 
         <h1 class="mb-1">Privacy policy</h1>
-        <p class="text-body-secondary">Effective 23 September 2026</p>
+        <p class="text-body-secondary">Effective 1 January 2027</p>
 
         <p class="lead">
           Currawong collects no data. It has no accounts and no server of its
@@ -86,7 +86,7 @@
             with each transmission. Identifying yourself is a legal
             requirement of an amateur licence.</li>
           <li><strong>The credentials for that network</strong>: a node secret
-            or Web Transceiver token for AllStarLink, or your EchoLink
+            or one-use token for AllStarLink, or your EchoLink
             password. EchoLink's directory also receives the name and
             location in your station details, which it shows to other
             EchoLink users.</li>
@@ -101,9 +101,11 @@
             <code>stats.allstarlink.org</code> (only the node number is sent);</li>
           <li>the list of public EchoLink proxies, from
             <code>www.echolink.org</code>;</li>
-          <li>a Web Transceiver token, from <code>allstarlink.org</code>,
-            when you log in with your allstarlink.org callsign and password.
-            The password is used for that login and not stored.</li>
+          <li>a one-use token, from <code>api.allstarlink.org</code>, when you
+            sign in to AllStarLink and each time you connect with that
+            account. Your callsign, your allstarlink.org password and a random
+            ID for this installation are sent. The password is kept in the
+            system Keychain until you sign out.</li>
         </ul>
         <p>
           Each of these services is run by its own organisation under its own
@@ -128,8 +130,8 @@
           Because nothing is sent to us, there is nothing for us to delete.
           Deleting Currawong removes its data from your device. The Keychain
           can keep stored passwords after an app is deleted. To remove them
-          first, clear each password in Currawong's Settings and use
-          <em>Forget token</em> for a Web Transceiver token.
+          first, clear each password in Currawong's Settings and sign
+          out of AllStarLink there.
         </p>
 
         <h2 class="h4 mt-5">Children</h2>

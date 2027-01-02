@@ -41,14 +41,14 @@ final class ConnectFailureTests: XCTestCase {
         XCTAssertEqual(bare.advice, caused.advice)
     }
 
-    /// A Web Transceiver channel has no secret of its own to check.
-    func testAWebTransceiverRejectionNamesTheSignInNotASecret() throws {
+    /// A channel that uses the AllStarLink account has no secret to check.
+    func testARejectedAccountCallNamesTheAccountNotASecret() throws {
         let error = IAX2ClientError.rejected(cause: nil, causeCode: nil)
         let failure = try XCTUnwrap(
             CompositionRoot.connectFailure(iax2: error, webTransceiver: true))
 
-        XCTAssertTrue(failure.advice.contains("Web Transceiver"))
-        XCTAssertTrue(failure.advice.contains("Sign in"))
+        XCTAssertTrue(failure.advice.contains("calls from apps"))
+        XCTAssertTrue(failure.advice.contains("AllStarLink account"))
         XCTAssertFalse(failure.advice.contains("secret"))
     }
 

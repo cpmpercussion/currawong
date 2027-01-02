@@ -4,62 +4,19 @@ import XCTest
 
 @testable import Currawong
 
-/// APP-12 — the settings screen's two stored accounts and the portal login.
-///
-/// Nothing here touches the network: ``PortalLogin`` is the app's own seam over
-/// the library's token fetch, substituted with a stub, which is the whole reason
-/// that protocol exists.
+/// APP-12 and APP-53: the settings screen's two stored accounts, and signing in
+/// to AllStarLink. Nothing here touches the network: ``PortalLogin`` is stubbed.
 @MainActor
 final class SettingsAccountsTests: XCTestCase {
     private let vk1xyz = OperatorIdentity(callsign: "VK1XYZ")
-    private let token = "1b59df18107e"
 
     // MARK: - Helpers
-
-    /// A login that answers from a script and records what it was asked.
-    private final class StubLogin: PortalLogin, @unchecked Sendable {
-        private let lock = NSLock()
-        private let result: Result<String, PortalLoginFailure>
-        private var asked: [(callsign: String, password: String)] = []
-        /// Held until released, for the test about state while a login is in
-        /// flight.
-        private let gate: (stream: AsyncStream<Void>, continuation: AsyncStream<Void>.Continuation)?
-
-        init(_ result: Result<String, PortalLoginFailure>, gated: Bool = false) {
-            self.result = result
-            if gated {
-                var escape: AsyncStream<Void>.Continuation!
-                let stream = AsyncStream<Void> { escape = $0 }
-                self.gate = (stream, escape)
-            } else {
-                self.gate = nil
-            }
-        }
-
-        var calls: [(callsign: String, password: String)] {
-            lock.lock()
-            defer { lock.unlock() }
-            return asked
-        }
-
-        func release() { gate?.continuation.finish() }
-
-        func token(callsign: String, password: String) async throws -> String {
-            lock.lock()
-            asked.append((callsign, password))
-            lock.unlock()
-            if let gate {
-                for await _ in gate.stream {}  // finishes when released
-            }
-            return try result.get()
-        }
-    }
 
     /// Waits until the login has actually reached the stub.
     ///
     /// The counterpart to ``settleLogin(_:)``, for the gated stub that never
     /// returns: what needs waiting for there is the *entry*, not the result.
-    private func settleFirstCall(to login: StubLogin) async {
+    private func settleFirstCall(to login: StubPortalLogin) async {
         for _ in 0 ..< 100 where login.calls.isEmpty {
             await Task.yield()
         }
@@ -75,77 +32,71 @@ final class SettingsAccountsTests: XCTestCase {
         }
     }
 
-    // MARK: - The portal login
+    // MARK: - Signing in to AllStarLink
 
-    /// The shipping wiring has no `PortalLogin` — IAX-13 is not in a released
-    /// library tag — and the pane must then offer only the paste field rather
-    /// than a button that cannot work.
-    func testLoggingInIsUnavailableWithoutAFetcher() {
+    func testSigningInIsUnavailableWithoutALogin() {
         let controller = PortalLoginController()
 
         XCTAssertFalse(controller.isAvailable)
         controller.password = "hunter2"
-        controller.logIn(callsign: "VK1XYZ") { _ in XCTFail("nothing to log in with") }
+        controller.logIn(callsign: "VK1XYZ") { _ in XCTFail("nothing to sign in with") }
         XCTAssertFalse(controller.isWorking)
     }
 
-    func testASuccessfulLoginHandsTheTokenToItsCallerAndForgetsThePassword() async {
-        let login = StubLogin(.success(token))
+    /// The whole path, as the screen drives it: the controller checks the
+    /// password, and the session stores it.
+    func testSigningInEndsWithThePasswordInTheKeychain() async {
+        let login = StubPortalLogin()
+        let harness = SessionHarness(
+            secrets: [NodeSettings.retiredWebTransceiverAccount(for: vk1xyz): "1b59df18107e"])
         let controller = PortalLoginController(login: login)
-        controller.password = "portal-password"
-        var applied: String?
+        controller.password = "portal-password "
 
-        controller.logIn(callsign: "VK1XYZ") { applied = $0 }
+        controller.logIn(callsign: harness.session.identity.callsign) {
+            harness.session.setAllStarLinkPassword($0)
+        }
         await settleLogin(controller)
 
-        XCTAssertEqual(applied, token)
         XCTAssertEqual(login.calls.map(\.callsign), ["VK1XYZ"])
-        XCTAssertEqual(login.calls.map(\.password), ["portal-password"])
-        XCTAssertEqual(controller.password, "", "the portal password is not kept")
-        XCTAssertTrue(controller.didSucceed)
+        XCTAssertEqual(login.calls.map(\.password), ["portal-password "])
+        XCTAssertEqual(controller.password, "", "the field does not keep it")
         XCTAssertNil(controller.failure)
+        XCTAssertEqual(
+            harness.secretStore.all,
+            [NodeSettings.allStarLinkAccount(for: vk1xyz): "portal-password "],
+            "stored as accepted, and the old reusable token is gone")
+        XCTAssertEqual(harness.linksMade, 0, "nothing was connected")
     }
 
-    /// The one failure where re-typing is the answer, so it is the one that
+    /// The one failure where re-typing may be the answer, so it is the one that
     /// clears the field.
-    func testAWrongPasswordIsReportedAndTheFieldIsCleared() async {
-        let controller = PortalLoginController(login: StubLogin(.failure(.wrongPassword)))
+    func testARefusalIsReportedAndTheFieldIsCleared() async {
+        let controller = PortalLoginController(login: StubPortalLogin(failure: .refused))
         controller.password = "wrong"
 
-        controller.logIn(callsign: "VK1XYZ") { _ in XCTFail("should not have got a token") }
+        controller.logIn(callsign: "VK1XYZ") { _ in XCTFail("a refused password was saved") }
         await settleLogin(controller)
 
         XCTAssertEqual(controller.password, "")
-        XCTAssertEqual(controller.failure, PortalLoginFailure.wrongPassword.description)
-        XCTAssertFalse(controller.didSucceed)
+        XCTAssertEqual(controller.failure, PortalLoginFailure.refused.description)
     }
 
-    /// A changed endpoint is not the operator's fault, so their password stays
-    /// in the field: nothing they retype would help, and clearing it would
+    /// Nothing the operator retypes would help, and clearing the field would
     /// suggest otherwise.
-    func testAChangedEndpointKeepsThePasswordAndSaysWhatStillWorks() async {
-        let controller = PortalLoginController(login: StubLogin(.failure(.endpointChanged)))
+    func testOtherFailuresKeepTheTypedPassword() async {
+        let controller = PortalLoginController(
+            login: StubPortalLogin(failure: .unreachable("timed out")))
         controller.password = "portal-password"
 
-        controller.logIn(callsign: "VK1XYZ") { _ in XCTFail("should not have got a token") }
+        controller.logIn(callsign: "VK1XYZ") { _ in XCTFail("an unchecked password was saved") }
         await settleLogin(controller)
 
         XCTAssertEqual(controller.password, "portal-password")
-        XCTAssertTrue(try XCTUnwrap(controller.failure).contains("pasted"))
-    }
-
-    func testTheFourFailuresReadDifferently() {
-        let all: [PortalLoginFailure] = [
-            .wrongPassword, .endpointChanged, .refused("account suspended"),
-            .unreachable("timed out"),
-        ]
-        XCTAssertEqual(Set(all.map(\.description)).count, all.count)
-        XCTAssertTrue(PortalLoginFailure.wrongPassword.wantsPasswordAgain)
-        XCTAssertFalse(PortalLoginFailure.endpointChanged.wantsPasswordAgain)
+        XCTAssertNotNil(controller.failure)
     }
 
     func testAnEmptyCallsignOrPasswordIsRefusedBeforeAnythingIsSent() {
-        let login = StubLogin(.success(token))
+        let login = StubPortalLogin()
         let controller = PortalLoginController(login: login)
 
         controller.password = "portal-password"
@@ -159,17 +110,12 @@ final class SettingsAccountsTests: XCTestCase {
     }
 
     func testASecondAttemptIsIgnoredWhileOneIsInFlightAndCancelStopsIt() async {
-        let login = StubLogin(.success(token), gated: true)
+        let login = StubPortalLogin(gated: true)
         let controller = PortalLoginController(login: login)
         controller.password = "portal-password"
 
-        controller.logIn(callsign: "VK1XYZ") { _ in }
-        XCTAssertTrue(controller.isWorking, "set synchronously, before the fetch task runs")
-
-        // Waited for rather than assumed. `logIn` marks itself working and *then*
-        // starts a task, so a single `Task.yield()` is not enough to guarantee the
-        // stub has been entered — asserting the call count on that assumption made
-        // this test fail about one run in three.
+        controller.logIn(callsign: "VK1XYZ") { _ in XCTFail("it was cancelled") }
+        XCTAssertTrue(controller.isWorking, "set synchronously, before the task runs")
         await settleFirstCall(to: login)
         XCTAssertEqual(login.calls.count, 1)
 
@@ -184,57 +130,35 @@ final class SettingsAccountsTests: XCTestCase {
         login.release()
     }
 
-    // MARK: - Where the token is stored
-
-    /// The settings screen is not a connect form: an operator who fetches a
-    /// token and switches away expects it to still be there.
-    func testSavingTheTokenReachesTheKeychainWithoutConnecting() {
-        let harness = SessionHarness()
-
-        XCTAssertTrue(harness.session.saveWebTransceiverToken(" \(token) "))
-
-        XCTAssertEqual(harness.session.webTransceiverToken, token, "trimmed")
-        XCTAssertEqual(
-            harness.secretStore.all[NodeSettings.webTransceiverAccount(for: vk1xyz)], token)
-        XCTAssertEqual(harness.linksMade, 0, "nothing was connected")
-    }
-
-    func testForgettingTheTokenClearsTheSlot() {
+    func testSigningOutClearsTheSlot() {
         let harness = SessionHarness(
-            secrets: [NodeSettings.webTransceiverAccount(for: vk1xyz): token])
-        XCTAssertEqual(harness.session.webTransceiverToken, token)
+            secrets: [NodeSettings.allStarLinkAccount(for: vk1xyz): "portal-password"])
+        XCTAssertEqual(harness.session.allStarLinkPassword, "portal-password")
 
-        harness.session.saveWebTransceiverToken("")
+        XCTAssertTrue(harness.session.setAllStarLinkPassword(""))
 
-        XCTAssertEqual(harness.session.webTransceiverToken, "")
-        XCTAssertNil(harness.secretStore.all[NodeSettings.webTransceiverAccount(for: vk1xyz)])
+        XCTAssertEqual(harness.session.allStarLinkPassword, "")
+        XCTAssertTrue(harness.secretStore.all.isEmpty)
     }
 
-    func testAFailedTokenWriteIsReportedButTheTokenStillWorksThisRun() {
+    func testAFailedPasswordWriteIsReportedButItStillWorksThisRun() {
         let harness = SessionHarness()
         harness.secretStore.failWrites = true
 
-        XCTAssertFalse(harness.session.saveWebTransceiverToken(token))
+        XCTAssertFalse(harness.session.setAllStarLinkPassword("portal-password"))
 
-        XCTAssertEqual(harness.session.webTransceiverToken, token)
-        XCTAssertEqual(harness.session.alert?.title, "Could not save the token")
+        XCTAssertEqual(harness.session.allStarLinkPassword, "portal-password")
+        XCTAssertEqual(harness.session.alert?.title, "Could not save the password")
     }
 
-    /// The whole login path, as the screen drives it: controller fetches,
-    /// session stores.
-    func testTheLoginPathEndsWithTheTokenInTheKeychain() async {
-        let harness = SessionHarness()
-        let controller = PortalLoginController(login: StubLogin(.success(token)))
-        controller.password = "portal-password"
+    /// One for each installation, not one for each launch.
+    func testTheClientIDIsMadeOnceAndKept() throws {
+        let suite = "au.charlesmartin.currawong.tests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
 
-        controller.logIn(callsign: harness.session.identity.callsign) { fetched in
-            harness.session.saveWebTransceiverToken(fetched)
-        }
-        await settleLogin(controller)
-
-        XCTAssertEqual(
-            harness.secretStore.all[NodeSettings.webTransceiverAccount(for: vk1xyz)], token)
-        XCTAssertEqual(harness.session.webTransceiverToken, token)
+        let first = AllStarLinkClientID.load(from: defaults)
+        XCTAssertEqual(AllStarLinkClientID.load(from: defaults), first)
     }
 
     // MARK: - The EchoLink account
@@ -327,10 +251,10 @@ final class SettingsAccountsTests: XCTestCase {
     }
 
     /// The two credentials the settings screen holds must not be filed together:
-    /// one is a portal token, the other an EchoLink password.
+    /// they are passwords to different services.
     func testTheTwoAccountsAreSeparateSlots() {
         XCTAssertNotEqual(
-            NodeSettings.webTransceiverAccount(for: vk1xyz),
+            NodeSettings.allStarLinkAccount(for: vk1xyz),
             NodeSettings.echoLinkAccount(for: vk1xyz))
     }
 }

@@ -106,9 +106,9 @@ final class RadioSession: ObservableObject {
         /// a route that does not authenticate.
         var secret: String = ""
 
-        /// The Web Transceiver token, when the channel is reached that way.
-        /// Empty otherwise, and never sent as a secret.
-        var webTransceiverToken: String = ""
+        /// What a call made with an AllStarLink account presents, from
+        /// ``PortalLogin``. Good for this one call. Empty for any other.
+        var callToken: String = ""
     }
 
     /// How long after the last inbound frame the receive indicator stays lit.
@@ -149,13 +149,11 @@ final class RadioSession: ObservableObject {
     /// in ``connect()`` and ``persistCredentials()``, and `UserDefaults` never.
     @Published var secret: String
 
-    /// The Web Transceiver token (APP-11), in memory only, like ``secret``.
-    ///
-    /// App-wide: one token stands for the operator's callsign on every
-    /// WT-enabled node, so it is filed under the callsign
-    /// (``NodeSettings/webTransceiverAccount(for:)``) and not reloaded on a
-    /// channel change. Typed, pasted, or filled in by the portal login.
-    @Published var webTransceiverToken: String
+    /// The allstarlink.org password (APP-53), in memory only and app-wide:
+    /// filed under ``NodeSettings/allStarLinkAccount(for:)``. Empty means not
+    /// signed in. Kept because AllStarLink's tokens admit one call each, so
+    /// every connection has to ask for another.
+    @Published private(set) var allStarLinkPassword: String
 
     /// The EchoLink account password, in memory only and app-wide: filed under
     /// `echolink:<callsign>` and edited in Settings (APP-12).
@@ -234,6 +232,13 @@ final class RadioSession: ObservableObject {
         didSet {
             guard identity != oldValue else { return }
             settingsStore.saveIdentity(identity)
+            // The password belongs to the account, so another callsign must not
+            // be signed in with it.
+            if identity.normalisedCallsign != oldValue.normalisedCallsign {
+                allStarLinkPassword =
+                    (try? secretStore.secret(for: NodeSettings.allStarLinkAccount(for: identity)))
+                    ?? ""
+            }
         }
     }
 
@@ -394,6 +399,10 @@ final class RadioSession: ObservableObject {
     /// Turns the directory server's host name into the address the library
     /// takes. See ``HostResolver``.
     private let resolver: any HostResolver
+
+    /// Asks AllStarLink for the token each account call needs; `nil` in previews
+    /// and most tests.
+    private let portalLogin: (any PortalLogin)?
     private let now: @MainActor () -> Date
 
     // MARK: - Private state
@@ -502,6 +511,7 @@ final class RadioSession: ObservableObject {
         makeLink: @escaping LinkFactory,
         releaseProxyLease: @escaping @MainActor () -> Void = {},
         resolver: any HostResolver = SystemHostResolver(),
+        portalLogin: (any PortalLogin)? = nil,
         now: @escaping @MainActor () -> Date = { Date() },
         // Optional rather than a default expression: a default argument is
         // evaluated nonisolated, and the controller is `@MainActor`. `nil`
@@ -514,6 +524,7 @@ final class RadioSession: ObservableObject {
         self.makeLink = makeLink
         self.releaseProxyLease = releaseProxyLease
         self.resolver = resolver
+        self.portalLogin = portalLogin
         self.now = now
         self.activity = activity ?? .disabled
 
@@ -544,8 +555,8 @@ final class RadioSession: ObservableObject {
             self.secret = ""
         }
         // Loaded whatever the channel's mode: it belongs to the operator.
-        self.webTransceiverToken =
-            (try? secretStore.secret(for: current.webTransceiverAccount(for: identity))) ?? ""
+        self.allStarLinkPassword =
+            (try? secretStore.secret(for: NodeSettings.allStarLinkAccount(for: identity))) ?? ""
         self.echoLinkAccountPassword =
             (try? secretStore.secret(for: NodeSettings.echoLinkAccount(for: identity))) ?? ""
 
@@ -566,40 +577,41 @@ final class RadioSession: ObservableObject {
     // MARK: - The operator
 
     /// Records the callsign first run asked for, normalised, and reloads the
-    /// two credentials filed under a callsign: the Keychain outlives a deleted
-    /// app, so a returning operator's token and password may already be there.
+    /// two passwords filed under a callsign: the Keychain outlives a deleted
+    /// app, so a returning operator's may already be there.
     func setCallsign(_ callsign: String) {
         let normalised = OperatorIdentity(callsign: callsign).normalisedCallsign
         guard !normalised.isEmpty else { return }
 
         identity.callsign = normalised
-        needsCallsign = false
-        webTransceiverToken =
-            (try? secretStore.secret(for: NodeSettings.webTransceiverAccount(for: identity))) ?? ""
+        needsCallsign = false  // `identity` reloads the AllStarLink password.
         echoLinkAccountPassword =
             (try? secretStore.secret(for: NodeSettings.echoLinkAccount(for: identity))) ?? ""
     }
 
     // MARK: - The stored accounts (APP-12)
 
-    /// Stores the Web Transceiver token now, rather than at the next connect.
-    /// Trimmed, since a pasted token carries clipboard whitespace. A failed
-    /// write is reported, not fatal: the token still works this run.
+    /// Stores the allstarlink.org password once ``PortalLoginController`` has
+    /// signed in with it; empty signs out. Not trimmed: this is exactly what
+    /// AllStarLink accepted.
     ///
     /// - Returns: whether it reached the Keychain.
     @discardableResult
-    func saveWebTransceiverToken(_ token: String) -> Bool {
-        let trimmed = token.trimmingCharacters(in: .whitespacesAndNewlines)
-        webTransceiverToken = trimmed
+    func setAllStarLinkPassword(_ password: String) -> Bool {
+        allStarLinkPassword = password
+        // The reusable token this replaces is a credential nothing reads now.
+        try? secretStore.setSecret(
+            nil, for: NodeSettings.retiredWebTransceiverAccount(for: identity))
         do {
-            try secretStore.setSecret(
-                trimmed, for: NodeSettings.webTransceiverAccount(for: identity))
+            try secretStore.setSecret(password, for: NodeSettings.allStarLinkAccount(for: identity))
             return true
         } catch {
             present(
-                title: "Could not save the token",
-                message:
-                    "The token will work until you quit, but could not be saved. \(error)")
+                title: "Could not save the password",
+                message: password.isEmpty
+                    ? "You are signed out until you quit, but the saved password could not be "
+                        + "removed. \(error)"
+                    : "The password will work until you quit, but could not be saved. \(error)")
             return false
         }
     }
@@ -810,10 +822,6 @@ final class RadioSession: ObservableObject {
             try? secretStore.setSecret(secret, for: account)
         }
 
-        let token = webTransceiverToken.trimmingCharacters(in: .whitespacesAndNewlines)
-        if settings.usesWebTransceiver, !token.isEmpty {
-            try? secretStore.setSecret(token, for: settings.webTransceiverAccount(for: identity))
-        }
     }
 
     /// What the station browser needs to ask the directory server for a
@@ -958,14 +966,13 @@ final class RadioSession: ObservableObject {
         }
 
         // Checked here, not in `NodeSettings.validated()`, which holds no
-        // credentials. Only emptiness is refused; the node judges the shape.
-        let trimmedToken = webTransceiverToken.trimmingCharacters(in: .whitespacesAndNewlines)
-        if validated.usesWebTransceiver && trimmedToken.isEmpty {
+        // credentials.
+        if validated.usesWebTransceiver && allStarLinkPassword.isEmpty {
             present(
-                title: "No Web Transceiver token",
+                title: "Sign in to AllStarLink",
                 message:
-                    "This channel uses Web Transceiver, which needs a token from your "
-                    + "allstarlink.org account. Add one, or switch the channel to a node secret.")
+                    "This channel connects with your allstarlink.org account. Sign in from "
+                    + "the channel's details or Settings, or switch the channel to a node secret.")
             return
         }
 
@@ -980,12 +987,6 @@ final class RadioSession: ObservableObject {
         settingsStore.save(validated)
 
         do {
-            if validated.usesWebTransceiver {
-                webTransceiverToken = trimmedToken
-                try secretStore.setSecret(
-                    trimmedToken, for: validated.webTransceiverAccount(for: validatedIdentity))
-            }
-
             // What is written depends on whose secret it is (APP-14).
             switch validated.secretOwnership(for: validatedIdentity) {
             case .channel(let account):
@@ -999,7 +1000,7 @@ final class RadioSession: ObservableObject {
                 break
 
             case .none:
-                // M17, or Web Transceiver (token written above).
+                // M17, or an AllStarLink account, written when signing in.
                 break
             }
         } catch {
@@ -1072,13 +1073,27 @@ final class RadioSession: ObservableObject {
         }
         guard isCurrentConnect(generation) else { return }
 
+        // Last before the call, since the token admits only one.
+        let callToken: String
+        do {
+            callToken = try await requestCallToken(for: validated, identity: validatedIdentity)
+        } catch {
+            let outcome = await warmUp.value
+            guard isCurrentConnect(generation) else { return }
+            inputWarmUp = outcome
+            connection = .disconnected
+            present(title: "Could not sign in to AllStarLink", message: "\(error)")
+            return
+        }
+        guard isCurrentConnect(generation) else { return }
+
         let newLink: RadioLink
         do {
             newLink = try makeLink(
                 resolved, validatedIdentity,
                 LinkCredentials(
                     secret: credentialSecret(for: validated, identity: validatedIdentity),
-                    webTransceiverToken: trimmedToken),
+                    callToken: callToken),
                 transmitTimeout, proxy)
         } catch {
             let outcome = await warmUp.value
@@ -1167,6 +1182,18 @@ final class RadioSession: ObservableObject {
         var resolved = settings
         resolved.directoryServer = try await resolver.ipv4Address(for: settings.directoryServer)
         return resolved
+    }
+
+    /// The token one call presents, or empty for a channel that needs none.
+    private func requestCallToken(
+        for settings: NodeSettings, identity: OperatorIdentity
+    ) async throws -> String {
+        guard settings.usesWebTransceiver else { return "" }
+        guard let portalLogin else {
+            throw PortalLoginFailure.unreachable("signing in is not available")
+        }
+        return try await portalLogin.callToken(
+            callsign: identity.callsign, password: allStarLinkPassword)
     }
 
     /// Hangs up. **Stops transmitting first**, and waits for that to land

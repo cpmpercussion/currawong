@@ -735,6 +735,51 @@ final class InMemorySettingsStore: SettingsStore, @unchecked Sendable {
     }
 }
 
+/// An AllStarLink sign-in that answers from a script and records what it was
+/// asked. Each success is a different token, as AllStarLink's are.
+final class StubPortalLogin: PortalLogin, @unchecked Sendable {
+    private let lock = NSLock()
+    private let failure: PortalLoginFailure?
+    private var asked: [(callsign: String, password: String)] = []
+    /// Held until released, for tests about what happens meanwhile.
+    private let gate: (stream: AsyncStream<Void>, continuation: AsyncStream<Void>.Continuation)?
+
+    init(failure: PortalLoginFailure? = nil, gated: Bool = false) {
+        self.failure = failure
+        if gated {
+            var escape: AsyncStream<Void>.Continuation!
+            let stream = AsyncStream<Void> { escape = $0 }
+            self.gate = (stream, escape)
+        } else {
+            self.gate = nil
+        }
+    }
+
+    var calls: [(callsign: String, password: String)] {
+        lock.lock()
+        defer { lock.unlock() }
+        return asked
+    }
+
+    func release() { gate?.continuation.finish() }
+
+    func callToken(callsign: String, password: String) async throws -> String {
+        let count = record(callsign, password)
+        if let gate {
+            for await _ in gate.stream {}  // finishes when released
+        }
+        if let failure { throw failure }
+        return "token\(count)/\(callsign)"
+    }
+
+    private func record(_ callsign: String, _ password: String) -> Int {
+        lock.lock()
+        defer { lock.unlock() }
+        asked.append((callsign, password))
+        return asked.count
+    }
+}
+
 final class InMemorySecretStore: SecretStore, @unchecked Sendable {
     struct WriteFailed: Error, Equatable {}
 
@@ -913,8 +958,8 @@ final class SessionHarness {
     private(set) var identitiesSeen: [OperatorIdentity] = []
 
     /// The credentials each link was built with. The fake bypasses
-    /// `CompositionRoot`, so this is where a test sees whether the Web
-    /// Transceiver token reached the factory at all (APP-11).
+    /// `CompositionRoot`, so this is where a test sees whether the AllStarLink
+    /// token reached the factory at all.
     private(set) var credentialsSeen: [RadioSession.LinkCredentials] = []
 
     /// The watchdog timeout each link was built with (SF-1). App-wide, so this is
@@ -1009,6 +1054,7 @@ final class SessionHarness {
         selectedID: UUID? = nil,
         secrets: [String: String] = [:],
         resolver: any HostResolver = FakeHostResolver(),
+        portalLogin: (any PortalLogin)? = nil,
         identity: OperatorIdentity? = OperatorIdentity(callsign: "VK1XYZ"),
         gain: TransmitGain? = nil,
         timeout: TransmitTimeout? = nil,
@@ -1095,6 +1141,7 @@ final class SessionHarness {
                 self?.onTearDown?()
             },
             resolver: resolver,
+            portalLogin: portalLogin,
             activity: TransmitActivityController(presenter: activityPresenter))
     }
 

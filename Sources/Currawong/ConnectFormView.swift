@@ -18,9 +18,9 @@ struct ConnectFormView: View {
     /// because without one a connection succeeds but is unreachable.
     let isEchoLinkAccountConfigured: Bool
 
-    /// The Web Transceiver token: one per operator, not per channel, so an edit
-    /// here changes it everywhere.
-    @Binding var webTransceiverToken: String
+    /// Signing in to the operator's AllStarLink account, for a channel that
+    /// uses it. The account is the operator's, not the channel's.
+    let allStarLinkSignIn: AllStarLinkSignInView
 
     let isEditable: Bool
 
@@ -310,46 +310,12 @@ struct ConnectFormView: View {
 
             Text(
                 settings.usesWebTransceiver
-                    ? "Reach any node that allows Web Transceiver, with your allstarlink.org account."
+                    ? "Reach any node that accepts calls from apps, with your allstarlink.org account."
                     : "Use the username and secret the node's owner gave you.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
-    }
-
-    /// **AllStarLink, Web Transceiver.** Only the token: the username, secret
-    /// and extension are fixed for a WT call and live in `CompositionRoot`.
-    @ViewBuilder
-    private var webTransceiverFields: some View {
-        LabelledField(label: "Portal token", systemImage: "key") {
-            // Not a SecureField, so a bad paste is visible.
-            TextField("1b59df18107e", text: $webTransceiverToken)
-                .textFieldStyle(.roundedBorder)
-                #if os(iOS)
-                    .textInputAutocapitalization(.never)
-                #endif
-                .autocorrectionDisabled()
-                .font(.body.monospaced())
-        }
-
-        if !webTransceiverToken.isEmpty
-            && !NodeSettings.isPlausibleWebTransceiverToken(webTransceiverToken)
-        {
-            // A warning, not a refusal: the node decides what is valid.
-            Label(
-                "This does not look like a token. They are "
-                    + "\(NodeSettings.webTransceiverTokenLength) characters, like 1b59df18107e.",
-                systemImage: "exclamationmark.triangle")
-                .font(.caption)
-                .foregroundStyle(.orange)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-
-        Text("From your allstarlink.org account. Used for every AllStarLink channel.")
-            .font(.caption)
-            .foregroundStyle(.secondary)
-            .fixedSize(horizontal: false, vertical: true)
     }
 
     /// The destination heading for ``directFields``; EchoLink has its own.
@@ -512,7 +478,9 @@ struct ConnectFormView: View {
             accessPicker
 
             if settings.usesWebTransceiver {
-                webTransceiverFields
+                // The username, secret and extension of such a call are fixed,
+                // and live in `CompositionRoot`.
+                allStarLinkSignIn
             } else {
                 LabelledField(label: "Username", systemImage: "person") {
                     TextField("optional", text: $settings.username)

@@ -4,6 +4,8 @@ The most useful thing you can report is a transmission that did not stop when yo
 
 New in this build: you can change channel, or cancel, while a call is still connecting. AllStarLink is the easiest place to try it, because it takes a few seconds. There should be no alert, and the channel you moved to should connect and carry audio.
 
+Also new: AllStarLink has replaced Web Transceiver, so a channel that used it now says "AllStarLink account". Sign in once with your allstarlink.org password, in Settings or in the channel's details. Then connect, disconnect and connect again, and tell me if a node that let you in before now refuses you.
+
 Known and not worth reporting:
 • The on-screen button is the only way to transmit. There is no Bluetooth or headset button.
 • A Bluetooth headset used for audio may stop carrying it after keying.

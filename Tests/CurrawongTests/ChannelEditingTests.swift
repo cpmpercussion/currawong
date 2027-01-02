@@ -61,7 +61,7 @@ final class ChannelEditingTests: XCTestCase {
             settings: nil, channels: [],
             secrets: [
                 NodeSettings.echoLinkAccount(for: returning): "account-password",
-                NodeSettings.webTransceiverAccount(for: returning): "1b59df18107e",
+                NodeSettings.allStarLinkAccount(for: returning): "portal-password",
             ],
             identity: nil)
         XCTAssertEqual(harness.session.echoLinkAccountPassword, "", "precondition")
@@ -69,7 +69,7 @@ final class ChannelEditingTests: XCTestCase {
         harness.session.setCallsign("vk1abc")
 
         XCTAssertEqual(harness.session.echoLinkAccountPassword, "account-password")
-        XCTAssertEqual(harness.session.webTransceiverToken, "1b59df18107e")
+        XCTAssertEqual(harness.session.allStarLinkPassword, "portal-password")
     }
 
     /// Clearing the field in Settings is an edit in progress, not a first run.

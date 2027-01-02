@@ -3,10 +3,10 @@
 import Foundation
 
 /// How an AllStarLink node is reached: with credentials of our own, or as a
-/// guest presenting a portal token.
+/// guest vouched for by an allstarlink.org account.
 ///
-/// Not a fourth ``RadioMode``: Web Transceiver is the same protocol to the same
-/// nodes, differing only in which credentials the call carries.
+/// Not a fourth ``RadioMode``: both are the same protocol to the same nodes,
+/// differing only in which credentials the call carries.
 ///
 /// The raw values are persisted. `.nodeSecret`'s is not `"nodeSecret"` because
 /// a test asserts a channel's encoding never contains the word "secret".
@@ -14,8 +14,9 @@ enum AllStarLinkAccess: String, Codable, Sendable, CaseIterable, Identifiable {
     /// A username and secret the node's owner configured for us.
     case nodeSecret = "nodeLogin"
 
-    /// A token from an allstarlink.org portal account (IAX-12, IAX-13). Reaches
-    /// any node whose owner has enabled WT, with no per-node arrangement.
+    /// The operator's allstarlink.org account (IAX-12, IAX-14). Reaches any node
+    /// that accepts calls from apps, with no per-node arrangement. Named for
+    /// what AllStarLink called this route when the raw value was first saved.
     case webTransceiver
 
     var id: String { rawValue }
@@ -23,7 +24,7 @@ enum AllStarLinkAccess: String, Codable, Sendable, CaseIterable, Identifiable {
     var displayName: String {
         switch self {
         case .nodeSecret: return "Node secret"
-        case .webTransceiver: return "Web Transceiver"
+        case .webTransceiver: return "AllStarLink account"
         }
     }
 }
@@ -81,7 +82,7 @@ struct NodeSettings: Equatable, Codable, Sendable, Identifiable {
     /// Transceiver, which uses a guest account named in `CompositionRoot`.
     var username: String
 
-    /// **AllStarLink.** Node secret or Web Transceiver guest. Per channel,
+    /// **AllStarLink.** Node secret or AllStarLink account. Per channel,
     /// because it is a fact about the node. Ignored in the other modes.
     var allStarAccess: AllStarLinkAccess
 
@@ -140,21 +141,20 @@ struct NodeSettings: Equatable, Codable, Sendable, Identifiable {
         }
     }
 
-    /// Whether this channel is a Web Transceiver guest call. Checks the mode
+    /// Whether this channel calls with the operator's AllStarLink account. Checks the mode
     /// too, so a stale `.webTransceiver` on a non-AllStar channel means nothing.
     var usesWebTransceiver: Bool {
         mode == .allStarLink && allStarAccess == .webTransceiver
     }
 
-    /// The Keychain account the Web Transceiver token is filed under: per
-    /// callsign, since one portal token serves every WT channel, and separate
-    /// from ``secretAccount(for:)`` because a token is not a node secret.
-    func webTransceiverAccount(for identity: OperatorIdentity) -> String {
-        NodeSettings.webTransceiverAccount(for: identity)
+    /// The Keychain account the allstarlink.org password is filed under: one per
+    /// callsign, shared by every channel that uses the account.
+    static func allStarLinkAccount(for identity: OperatorIdentity) -> String {
+        "allstarlink:\(identity.normalisedCallsign)"
     }
 
-    /// The same slot, for the settings screen, which has no channel in hand.
-    static func webTransceiverAccount(for identity: OperatorIdentity) -> String {
+    /// Where the reusable Web Transceiver token was filed. Only ever cleared.
+    static func retiredWebTransceiverAccount(for identity: OperatorIdentity) -> String {
         "wt-token:\(identity.normalisedCallsign)"
     }
 
@@ -222,7 +222,7 @@ struct NodeSettings: Equatable, Codable, Sendable, Identifiable {
         self.directoryServer =
             try container.decodeIfPresent(String.self, forKey: .directoryServer) ?? ""
         self.username = try container.decode(String.self, forKey: .username)
-        // Absent in blobs older than Web Transceiver.
+        // Absent in blobs older than the choice.
         self.allStarAccess =
             try container.decodeIfPresent(AllStarLinkAccess.self, forKey: .allStarAccess)
             ?? .nodeSecret
@@ -264,7 +264,7 @@ struct NodeSettings: Equatable, Codable, Sendable, Identifiable {
         case channel(account: String)
         /// One app-wide password, which **only the settings screen writes**.
         case appWide(account: String)
-        /// Nothing to store: M17, or a Web Transceiver token (its own slot).
+        /// Nothing of the channel's: M17, or an AllStarLink account (its own slot).
         case none
     }
 
@@ -396,19 +396,6 @@ struct NodeSettings: Equatable, Codable, Sendable, Identifiable {
         if trimmed.port == 0 { trimmed.port = mode.defaultPort }
 
         return trimmed
-    }
-
-    /// The length of every Web Transceiver token seen so far.
-    static let webTransceiverTokenLength = 12
-
-    /// Whether a token looks like the portal's: 12 lowercase hex characters.
-    ///
-    /// Advisory, never a gate, as in the library: only the node decides, and
-    /// the format may change (OQ-10). Case matters, to catch autocapitalisation.
-    static func isPlausibleWebTransceiverToken(_ text: String) -> Bool {
-        let trimmed = text.trimmed
-        return trimmed.count == webTransceiverTokenLength
-            && trimmed.allSatisfy { $0.isHexDigit && !$0.isUppercase }
     }
 
     /// Whether a string is four decimal octets separated by dots: the shape

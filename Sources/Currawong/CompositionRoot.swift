@@ -53,7 +53,7 @@ final class CompositionRoot {
     /// **AllStarLink.** The node-number lookup, over the public stats API.
     let nodeLocator: NodeLocator
 
-    /// **APP-12.** The portal login, over ``AllStarLinkPortalLogin``. A `nil`
+    /// **APP-53.** The AllStarLink sign-in, over ``AllStarLinkPortalLogin``. A `nil`
     /// login (previews, tests) means no logging in.
     let portalLogin: PortalLoginController
 
@@ -75,7 +75,8 @@ final class CompositionRoot {
         proxyFinder: any ProxyFinder = EchoLinkPublicProxyFinder(),
         reflectorDirectory: any ReflectorDirectory = HostFileReflectorDirectory(),
         nodeLookup: any NodeLookup = AllStarLinkNodeLookup(),
-        portalLogin: (any PortalLogin)? = AllStarLinkPortalLogin(),
+        portalLogin: (any PortalLogin)? = AllStarLinkPortalLogin(
+            clientID: AllStarLinkClientID.load()),
         // `nil`: a default argument is evaluated nonisolated, and this is
         // `@MainActor`, so it is built in the body instead.
         activity: TransmitActivityController? = nil,
@@ -115,6 +116,7 @@ final class CompositionRoot {
             },
             releaseProxyLease: { proxyPicker.releaseLease() },
             resolver: resolver,
+            portalLogin: portalLogin,
             // **SF-4.** The lock-screen transmit indicator.
             activity: activity ?? CompositionRoot.makeActivityController())
 
@@ -153,9 +155,9 @@ final class CompositionRoot {
         .seconds(timeout.seconds)
     }
 
-    // MARK: - Web Transceiver (APP-11)
+    // MARK: - Calls with an AllStarLink account (APP-11, APP-53)
 
-    /// The shared guest account every Web Transceiver call authenticates as
+    /// The shared guest account every such call authenticates as
     /// (IAX-12). The operator's callsign draws a bare REJECT.
     static let webTransceiverUsername = "allstar-public"
 
@@ -166,7 +168,7 @@ final class CompositionRoot {
     /// NUMBER decides which node answers.
     static let webTransceiverExtension = "s"
 
-    /// What a Web Transceiver guest call presents. Exists so the mapping, which
+    /// What a guest call presents. Exists so the mapping, which
     /// is mostly counter-intuitive, can be tested.
     struct WebTransceiverCall: Equatable {
         /// The shared guest account, not the operator's callsign.
@@ -177,17 +179,17 @@ final class CompositionRoot {
         let dialledExtension: String
         /// CALLING NUMBER: becomes NODENUM and selects the node.
         let callingNumber: String
-        /// CALLING NAME: the token, which the node resolves to a callsign.
+        /// CALLING NAME: the token and the callsign it vouches for.
         let callingName: String
         /// CALLING NAME's counterpart — who we say we are on the air.
         let callsign: String
     }
 
-    /// The guest-call parameters for a channel, or `nil` when it is not a Web
-    /// Transceiver one (IAX-12).
+    /// The guest-call parameters for a channel, or `nil` when it does not use
+    /// the operator's AllStarLink account (IAX-12).
     ///
-    /// The node sends CALLING NAME to allstarlink.org to resolve a callsign —
-    /// that is the whole of the authentication — so the token goes there,
+    /// The node asks allstarlink.org about CALLING NAME, which is the whole of
+    /// the authentication, so what ``PortalLogin`` returned goes there
     /// unaltered; `callsign` is upper-cased and would corrupt it.
     static func webTransceiverCall(
         settings: NodeSettings,
@@ -201,7 +203,7 @@ final class CompositionRoot {
             secret: webTransceiverSecret,
             dialledExtension: webTransceiverExtension,
             callingNumber: settings.node,
-            callingName: credentials.webTransceiverToken,
+            callingName: credentials.callToken,
             callsign: identity.callsign)
     }
 
@@ -498,9 +500,9 @@ extension CompositionRoot {
         case .rejected:
             advice =
                 webTransceiver
-                ? "The node refused the call. Either it does not accept Web Transceiver "
-                    + "connections, or your AllStarLink sign-in was not accepted. Sign in "
-                    + "again in Settings, and check the node allows Web Transceiver access."
+                ? "The node refused the call. Either it does not accept calls from apps, or "
+                    + "it could not confirm your AllStarLink account. Try again, and if it is "
+                    + "refused again, ask the node's owner."
                 : "The node refused the call. A wrong secret and an account the node does "
                     + "not allow are refused in almost the same way, so check both: the "
                     + "username and secret for this channel, and with the node's owner "
@@ -809,50 +811,41 @@ struct EchoLinkStationDirectory: StationDirectory {
     }
 }
 
-/// Wraps the library's `WebTransceiverTokenSource`, which exchanges a portal
-/// login for a Web Transceiver token (APP-12).
-///
-/// The library owns the request; a replacement endpoint (OQ-10, caveat 2)
-/// would be another conformance injected here, with no change to this file.
+/// Wraps the library's `AppAuthTokenSource`, which exchanges an allstarlink.org
+/// login for a token that admits one call (APP-53).
 struct AllStarLinkPortalLogin: PortalLogin {
+    let clientID: UUID
+
     /// Injectable for tests. The default endpoint is HTTPS-only.
-    private let source: any WebTransceiverTokenSource
+    var source: any AppAuthTokenSource = AllStarLinkAppAuth()
 
-    init(source: any WebTransceiverTokenSource = AllStarLinkPortalTokenFetcher()) {
-        self.source = source
-    }
-
-    func token(callsign: String, password: String) async throws -> String {
+    func callToken(callsign: String, password: String) async throws -> String {
         do {
-            // `.value`, because `WebTransceiverToken` may not leave this file.
-            // Its `description` is redacted, so this unwrap is the one place
-            // that could leak it; the caller files it straight in the Keychain.
-            return try await source.token(username: callsign, password: password).value
-        } catch let error as WebTransceiverTokenError {
+            return try await source.token(
+                callsign: callsign, password: password, clientID: clientID
+            ).callingName(callsign: callsign)
+        } catch let error as AppAuthError {
             throw PortalLoginFailure(error)
         }
-        // Anything else propagates; `PortalLoginController` reports it as
-        // `.unreachable`.
     }
 }
 
 extension PortalLoginFailure {
     /// The library's error cases in the app's, merging those that mean the
     /// same to an operator.
-    init(_ error: WebTransceiverTokenError) {
+    init(_ error: AppAuthError) {
         switch error {
-        case .loginFailed:
-            self = .wrongPassword
-        case .invalidJSONPayload, .invalidJSONFields:
+        case .refused:
+            self = .refused
+        case .invalidCallsign:
+            self = .unusableCallsign
+        case .rateLimited:
+            self = .tooManyAttempts
+        case .requestNotUnderstood, .insecureEndpoint:
+            // The second is only reachable with an injected endpoint.
             self = .endpointChanged
-        case .rejected(let message):
-            self = .refused(message)
         case .malformedResponse(let detail), .requestFailed(let detail):
             self = .unreachable(detail)
-        case .insecureEndpoint:
-            // Only reachable with an injected non-HTTPS endpoint. A
-            // configuration fault, with the same remedy: paste a token.
-            self = .endpointChanged
         }
     }
 }
